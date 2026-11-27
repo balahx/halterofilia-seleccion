@@ -3,7 +3,7 @@
    subir VERSION (así se vuelve a avisar a quien ya usa la app). No es asesoría legal: conviene que lo revise quien corresponda. */
 (function (root) {
   'use strict';
-  const VERSION = '2026-11-27.1';
+  const VERSION = '2026-11-27.2';
   const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
   const SECTIONS = [
