@@ -96,7 +96,7 @@ ok(b2.items[0].sets[0].kg === 84, 'sentadilla de arranque 70 % sin máximo propi
 b2 = A.buildSession(S3, wk2, 0, { planId: 'p', weekId: 'w' });
 ok(b2.items[0].sets[0].kg === 87, 'con 124 kg propios, 70 % = 87 kg');
 ok(b2.items[1].sets[0].kg === 60 && b2.items[1].exId.startsWith('cx-'), 'complejo arranque + sentadilla + balance: 60 % del arranque = 60 kg');
-console.log('4c. Complejos: el % se aplica al máximo del ejercicio principal del primer movimiento (sin máximo propio del complejo)');
+console.log('4c. Complejos: los de arranque van sobre el Snatch y los de envión sobre el Clean & Jerk (4.23.2)');
 const cxItem = pct => ({ alts: [{ p: [{ src: 'AA', ex: 'snatch' }, { src: 'AASQ', ex: 'overhead-squat' }] }], sets: [{ pct: pct, reps: '1', sets: 1 }] });
 const cxId = A.exerciseFor(cxItem(100)).id;
 const wk3 = pct => ({ sessions: [{ day: 1, name: 'Lunes', items: [cxItem(pct)] }] });
@@ -109,13 +109,49 @@ const S5 = S4(); S5.exercises.push({ id: cxId, name: 'cx', max: 90 });
 ok(A.refFor(S5, cxItem(80)).kg === 100, 'aunque exista un «máximo del complejo» guardado, no se usa: sigue el del arranque');
 const cleanCx = { alts: [{ p: [{ src: 'CL', ex: 'clean' }, { src: 'FSQ', ex: 'front-squat' }] }], sets: [{ pct: 70, reps: '2', sets: 1 }] };
 const SC = { profile: { rounding: 1, rest: 120 }, exercises: [{ id: 'snatch', max: 100 }, { id: 'clean', max: 120 }] };
-ok(A.refFor(SC, cleanCx).kg === 120 && A.refFor(SC, cleanCx).via === 'clean', 'cargada + sentadilla frontal: máximo de cargada (120)');
+ok(A.refFor(SC, cleanCx).kg === 0 && A.refFor(SC, cleanCx).need === 'cj', 'cargada + sentadilla frontal sin C&J: sin kilos (pide anotar el C&J), aunque tenga cargada');
+SC.exercises.push({ id: 'cj', max: 110 });
+ok(A.refFor(SC, cleanCx).kg === 110 && A.refFor(SC, cleanCx).via === 'cj', 'cargada + sentadilla frontal: máximo de C&J (110), no el de cargada (120)');
 const pauseItem = { alts: [{ p: [{ src: 'AA P2° jalon', ex: 'snatch-with-above-knee-pause-snatch-pull' }] }], sets: [{ pct: 50, reps: '6-8', sets: 2 }] };
 const pnames = { 'snatch-with-above-knee-pause-snatch-pull': { en: 'Snatch with Above-Knee Pause + Snatch Pull', es: 'Arranque con pausa sobre rodilla + tirón' } };
 ok(A.exerciseFor(pauseItem, pnames).cat === 'cmplx', 'un ejercicio del glosario con «A + B» en el nombre se trata como complejo');
 ok(A.buildSession(S4(), { sessions: [{ day: 1, name: 'L', items: [pauseItem] }] }, 0, { planId: 'p', weekId: 'w', names: pnames }).items[0].sets[0].kg === 50, 'arranque con pausa + tirón al 50 %: sobre el máximo de arranque (100) = 50 kg');
 const S7 = { profile: { rounding: 1, rest: 120 }, exercises: [{ id: 'snatch', name: 'Arranque', max: 0 }, { id: 'ohsq', name: 'OHS', max: 110 }] };
-ok(A.refFor(S7, cxItem(80)).kg === 110 && A.refFor(S7, cxItem(80)).via === 'overhead-squat', 'si el primer movimiento no tiene máximo, sigue con el siguiente que lo tenga');
+ok(A.refFor(S7, cxItem(80)).kg === 0 && A.refFor(S7, cxItem(80)).need === 'snatch', 'complejo de arranque sin Snatch: sin kilos, no usa la sentadilla sobre la cabeza (110)');
+
+console.log('4d. Complejos que estaban mal (27-nov): nunca toman tirón, frontal, jerk ni arranque de fuerza');
+const Pt = (src, ex) => ({ src: src, ex: ex });
+const cxOf = (...ps) => ({ alts: [{ p: ps }], sets: [{ pct: 80, reps: '1', sets: 1 }] });
+const SM = { profile: { rounding: 1, rest: 120 }, exercises: [{ id: 'snatch', max: 100 }, { id: 'cj', max: 125 }, { id: 'clean', max: 130 }, { id: 'jerk', max: 128 },
+  { id: 'psnatch', max: 85 }, { id: 'snpull', max: 115 }, { id: 'fsq', max: 150 }, { id: 'ohsq', max: 110 }] };
+const casos = [
+  [cxOf(Pt('C&J', 'clean-and-jerk'), Pt('jerk', 'split-jerk')), 125, 'C&J + jerk → C&J (no el jerk)'],
+  [cxOf(Pt('C&J', 'clean-and-jerk'), Pt('frontSQ', 'front-squat'), Pt('jerk', 'split-jerk')), 125, 'C&J + frontal + jerk → C&J (no la frontal)'],
+  [cxOf(Pt('clean', 'clean'), Pt('frontSQ', 'front-squat'), Pt('jerk', 'split-jerk')), 125, 'cargada + frontal + jerk → C&J'],
+  [cxOf(Pt('pause push press', 'paused-push-press'), Pt('pushjerk', 'push-jerk')), 125, 'push press pausado + push jerk → C&J'],
+  [cxOf(Pt('Jerk drive', 'jerk-drive-and-immediate-rack-re-catch'), Pt('power jerk', 'power-jerk')), 125, 'jerk drive + power jerk → C&J'],
+  [cxOf(Pt('jerk balance', 'jerk-balance'), Pt('jerk', 'split-jerk')), 125, 'jerk balance + jerk → C&J'],
+  [cxOf(Pt('droptosplit', 'drop-to-split'), Pt('jerk btn', 'behind-the-neck-jerk')), 125, 'drop to split + jerk detrás del cuello → C&J'],
+  [cxOf(Pt('Clean long pull', 'clean-long-pull'), Pt('floatingclean', 'floating-clean')), 125, 'tirón largo + cargada flotante → C&J (no la cargada)'],
+  [cxOf(Pt('FSQ', 'front-squat'), Pt('jerk', 'split-jerk')), 125, 'frontal + jerk → C&J'],
+  [cxOf(Pt('Aafuerza', 'power-snatch'), Pt('heaving AA balance', 'heaving-snatch-balance')), 100, 'AA fuerza + balance → Snatch (no el arranque de fuerza)'],
+  [cxOf(Pt('jalon AA', 'snatch-pull'), Pt('AA', 'snatch')), 100, 'tirón + arranque → Snatch (no el tirón)'],
+  [cxOf(Pt('tall snatch', 'tall-snatch'), Pt('Drop AA', 'drop-snatch')), 100, 'tall snatch + drop → Snatch'],
+  [cxOf(Pt('Final AA', 'parallel-thigh-snatch-balance'), Pt('AA', 'snatch')), 100, 'final AA + AA → Snatch'],
+  [cxOf(Pt('AA', 'snatch'), Pt('AASQ', 'overhead-squat'), Pt('balance', 'snatch-balance')), 100, 'AA + sentadilla + balance (a + b + c) → Snatch'],
+  [cxOf(Pt('2hangsnatchbajo rod', 'below-knee-hang-snatch'), Pt('hanghighpull', 'hang-high-pull')), 100, '2 arranques bajo rodilla + tirón alto → Snatch'],
+  [cxOf(Pt('clean', 'clean'), Pt('hanghighpullbajorod', 'below-knee-hang-high-pull')), 125, 'cargada + tirón alto bajo rodilla → C&J'],
+  [cxOf(Pt('AA P2° jalon', 'snatch-with-above-knee-pause-snatch-pull')), 100, 'arranque con pausa + tirón (un solo término con «+») → Snatch'],
+];
+casos.forEach(c => { const r = A.refFor(SM, c[0]); ok(r.kg === c[1] && r.how === 'complex', c[2] + ' (' + r.kg + ' kg)'); });
+ok(A.refFor(SM, cxOf(Pt('C&J', 'clean-and-jerk'))).kg === 125, 'C&J solo = máximo de «Dos tiempos» (125)');
+ok(A.refFor(SM, cxOf(Pt('clean', 'clean'))).kg === 130, 'un ejercicio solo sigue con su máximo propio (cargada 130)');
+ok(A.refFor(SM, cxOf(Pt('AA fuerza', 'power-snatch'), Pt('drop', 'drop-set'))).kg === 85 && !A.isComplex([Pt('AA fuerza', 'power-snatch'), Pt('drop', 'drop-set')]), '«AA fuerza + drop» no es complejo: sigue el arranque de fuerza (85)');
+ok(A.refFor(SM, cxOf(Pt('AA fuerza', 'power-snatch'))).kg === 85, 'el arranque de fuerza solo sigue con su máximo propio (85)');
+ok(A.exerciseFor(cxOf(Pt('C&J', 'clean-and-jerk'))).id === 'cj', 'el C&J del plan se registra en «Dos tiempos»');
+ok(A.exerciseFor(cxOf(Pt('C&J', 'clean-and-jerk'), Pt('jerk', 'split-jerk'))).id === 'cx-clean-and-jerk+jerk', 'los complejos con C&J conservan su id (no se parte el historial)');
+const bs = A.buildSession(JSON.parse(JSON.stringify(SM)), { sessions: [{ day: 1, name: 'L', items: [cxOf(Pt('C&J', 'clean-and-jerk'), Pt('frontSQ', 'front-squat'), Pt('jerk', 'split-jerk'))] }] }, 0, { planId: 'p', weekId: 'w' });
+ok(bs.items[0].sets[0].kg === 100, 'C&J + frontal + jerk al 80 % con C&J de 125 = 100 kg');
 
 ok(A.exerciseFor({ alts: [{ p: [{ src: 'AA', ex: 'snatch' }, { src: 'OHS', ex: 'overhead-squat' }] }] }).id === 'cx-snoh', 'el complejo arranque + sentadilla sobre la cabeza comparte id con el de la app (mismo máximo)');
 const SF = { profile: { rounding: 1, rest: 120 }, exercises: [{ id: 'snatch', name: 'Arranque', max: 100 }] };

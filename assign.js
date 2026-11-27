@@ -47,10 +47,13 @@
   /* ---------- Plan → sesión del atleta ---------- */
   /* Ejercicios del catálogo que ya existen en la app del atleta con otro id */
   const LOCAL = { 'snatch': 'snatch', 'clean': 'clean', 'power-snatch': 'psnatch', 'overhead-squat': 'ohsq', 'snatch-pull': 'snpull', 'clean-pull': 'clpull',
-    'split-jerk': 'jerk', 'push-press': 'pp', 'back-squat': 'bsq', 'front-squat': 'fsq', 'romanian-deadlift': 'rdl' };
+    'split-jerk': 'jerk', 'push-press': 'pp', 'back-squat': 'bsq', 'front-squat': 'fsq', 'romanian-deadlift': 'rdl',
+    'clean-and-jerk': 'cj' };   // 4.23.2: el «C&J» del plan es el «Dos tiempos» de la app (antes quedaba como otro ejercicio, sin máximo)
   /* Complejos que la app ya trae con otro id (para que compartan el mismo máximo) */
   const COMPLEX_LOCAL = { 'clean+fsq+jerk': 'cx-clfj', 'snatch+ohsq': 'cx-snoh' };
   const localIdFor = catId => LOCAL[catId] || catId;
+  /* Id de un movimiento dentro del id de un complejo: el C&J conserva su id de antes para no partir el historial de esos complejos */
+  const cxPartId = catId => catId === 'clean-and-jerk' ? catId : localIdFor(catId);
   /* Derivados: si el atleta no tiene máximo propio de un ejercicio, el % se calcula sobre el máximo del ejercicio
      principal multiplicado por este factor ([ejercicio principal, factor]). Con máximo propio, se usa ese.
      Ejemplo: sentadilla de arranque 70 % → con 124 kg propios, 70 % de 124; sin máximo, 70 % de 120 % del arranque.
@@ -74,12 +77,39 @@
     }
     return { kg: 0, how: 'none' };
   }
-  /* Referencia de un ejercicio de la planilla. Un complejo (a + b + c) no tiene máximo propio: su % se aplica al máximo
-     del ejercicio principal del primer movimiento que tenga uno (propio o derivado). Arranque + sentadilla de arranque →
-     máximo de arranque; cargada + sentadilla frontal → máximo de cargada. Un complejo al 120 % de un arranque de 100 kg pide 120 kg. */
+  /* Complejos (4.23.2, confirmado por Felipe el 27-nov): todo «ejercicio + otro» (y «a + b + c») es un complejo y se entrena
+     desde uno de los dos máximos de competencia: los de arranque desde el Snatch y todos los de envión (cargada, tirones de
+     cargada, sentadilla frontal, jerk, push press…) desde el Clean & Jerk. No se usan los máximos propios de sus movimientos
+     (arranque de fuerza, tirón, frontal, jerk…) ni el «máximo del complejo». Sin ese máximo, el complejo queda sin kilos y con aviso.
+     Familia de un movimiento: 'sn' (arranque), 'cj' (envión) o '' (no decide: sentadilla trasera, peso muerto rumano, etc.). */
+  const FAMILY = { 'hang-high-pull': 'sn', 'below-knee-hang-high-pull': 'cj', 'front-squat': 'cj', 'one-and-a-half-rep-front-squat': 'cj',
+    'drop-to-split': 'cj', 'push-press': 'cj', 'paused-push-press': 'cj' };
+  function familyOf(catId) {
+    const id = String(catId || '');
+    if (FAMILY[id] !== undefined) return FAMILY[id];
+    if (/snatch|^ohsq$|^psnatch$|^snpull$|overhead-squat/.test(id)) return 'sn';
+    if (/clean|jerk|^cj$|^clpull$|^pclean$|^pp$|^fsq$/.test(id)) return 'cj';
+    return '';
+  }
+  /* Ejercicios del glosario que son un complejo en sí mismos («A + B» en el nombre) */
+  const SINGLE_COMPLEX = { 'snatch-with-2-s-pause-below-knee-and-1-s-pause-above-knee-sn': 1, 'snatch-with-above-knee-pause-snatch-pull': 1 };
+  /* «AA fuerza + drop»: el drop es una serie más liviana del mismo ejercicio (65 % de su máximo), no un movimiento del complejo */
+  const moves = ps => ps.filter(p => partId(p) !== 'drop-set');
+  const isComplex = ps => { const m = moves(ps); return m.length > 1 || (m.length === 1 && !!SINGLE_COMPLEX[partId(m[0])]); };
+  const CX_BASE = { sn: 'snatch', cj: 'cj' };
+  /* Referencia de un ejercicio de la planilla. Uno solo: su máximo propio o el derivado del principal (ver DERIVED).
+     Un complejo: el máximo de Snatch o de Clean & Jerk según el primer movimiento que sea de arranque o de envión.
+     Un complejo al 120 % de un arranque de 100 kg pide 120 kg. */
   function refFor(S, item, adj) {
-    const ps = mainParts(item);
-    for (let i = 0; i < ps.length; i++) { const r = refMax(S, partId(ps[i]), adj); if (r.kg > 0) return ps.length > 1 ? Object.assign({ via: partId(ps[i]) }, r) : r; }
+    const all = mainParts(item), ps = moves(all).length ? moves(all) : all;
+    if (!isComplex(ps)) return ps.length ? refMax(S, partId(ps[0]), adj) : { kg: 0, how: 'none' };
+    let fam = ''; for (let i = 0; i < ps.length && !fam; i++) fam = familyOf(partId(ps[i]));
+    if (fam) {
+      const base = CX_BASE[fam], b = S.exercises.find(q => q.id === base);
+      return b && b.max > 0 ? { kg: b.max, how: 'complex', via: base } : { kg: 0, how: 'none', need: base };
+    }
+    // sin movimientos de arranque ni de envión (p. ej. solo sentadillas o accesorios): el primero que tenga máximo
+    for (let i = 0; i < ps.length; i++) { const r = refMax(S, partId(ps[i]), adj); if (r.kg > 0) return Object.assign({ via: partId(ps[i]) }, r); }
     return { kg: 0, how: 'none' };
   }
   const slugOf = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60) || 'ejercicio';
@@ -114,7 +144,7 @@
     const en = p => (names && names[p.ex] && names[p.ex].en) || p.src || 'Exercise', es = p => (names && names[p.ex] && (names[p.ex].es || names[p.ex].en)) || p.src || 'Ejercicio';
     if (ps.length === 1) { const id = localIdFor(partId(ps[0])); return { id: id, name: es(ps[0]), en: en(ps[0]), es: es(ps[0]), cat: / \+ /.test(en(ps[0])) ? 'cmplx' : 'acc', parts: [id] }; }   // «A + B» dentro de un solo ejercicio del glosario también es un complejo
     const ids = ps.map(p => localIdFor(partId(p)));
-    const key = ids.join('+');
+    const key = ps.map(p => cxPartId(partId(p))).join('+');
     return { id: COMPLEX_LOCAL[key] || 'cx-' + key.slice(0, 100), name: ps.map(es).join(' + '), en: ps.map(en).join(' + '), es: ps.map(es).join(' + '), cat: 'cmplx', parts: ids };
   }
   /* Nombre con idioma principal según el ajuste del atleta (inglés por defecto) y el otro como secundario */
@@ -193,7 +223,7 @@
   const cutFmt = new Intl.DateTimeFormat('es-CL', { timeZone: TZ, weekday: 'long', day: 'numeric', month: 'long', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
   const fmtCut = ms => cutFmt.format(new Date(ms)) + ' (hora de Chile)';
 
-  const pure = { buildRoutineSession, factorKey, refMax, refFor, DERIVED, both, cutoffFor, nextCutoff, isFridayCut, fridayToSunday, chile, chileToMs, localIdFor, expandSets, MAX_PLAN_SETS, buildSession, advanceState, exerciseFor, adjKey, LOCAL, slugOf };
+  const pure = { familyOf, isComplex, buildRoutineSession, factorKey, refMax, refFor, DERIVED, both, cutoffFor, nextCutoff, isFridayCut, fridayToSunday, chile, chileToMs, localIdFor, expandSets, MAX_PLAN_SETS, buildSession, advanceState, exerciseFor, adjKey, LOCAL, slugOf };
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
   if (!root.document) { root.HalterAssignPure = pure; return; }
 
@@ -500,9 +530,10 @@
       const optTxt = (it.sets || []).filter(p => p.opt).map(p => p.pct + ' % · ' + (p.reps ? p.reps + ' rep' : '') + ' × ' + (p.sets > 0 ? p.sets : 1) + (ref.kg > 0 && p.pct > 0 ? ' → ' + roundTo(ref.kg * p.pct / 100, rounding) + ' kg' : '')).join(' | ');
       const nb = ps.map(p => both(p, A.names, lang)), prim = nb.map(q => q.p).join(' + '), sec = nb.map(q => q.s || q.p).join(' + ');
       const alt = (it.alts || []).slice(1).map(a => (a.p || []).map(p => both(p, A.names, lang).p).join(' + ')).join(' o ');
-      const cxHow = ps.length > 1 ? (ref.via ? ' · % de tu ' + both({ ex: ref.via, src: ref.via }, A.names, lang).p + ' (primer movimiento con máximo)' : '') : '';
+      const cxName = id => id === 'cj' ? 'Clean & Jerk' : id === 'snatch' ? 'Snatch' : both({ ex: id, src: id }, A.names, lang).p;
+      const cxHow = ref.how === 'complex' ? ' · complejo: % de tu ' + cxName(ref.via) : (ps.length > 1 && ref.via ? ' · % de tu ' + cxName(ref.via) : '');
       const how = cxHow + (ref.how === 'derived' ? ' · calculado desde tu ' + both({ ex: ref.base, src: ref.base }, A.names, lang).p + (ref.f !== 1 ? ' × ' + ref.f + (ref.set ? ' (indicado por tu entrenador)' : '') : (ref.set ? ' (indicado por tu entrenador)' : '')) : '');
-      h += `<li><b>${esc(ps.length ? prim : it.raw)}</b>${ps.length && sec !== prim ? `<small class="exsub">${esc(sec)}</small>` : ''}${alt ? `<small>o ${esc(alt)}</small>` : ''}${optTxt ? `<small>Opcional: ${esc(optTxt)}</small>` : ''}<small>${esc(line || it.presc || '')}${esc(how)}${ref.how === 'none' && sets.some(s => s.pct) ? (ps.length > 1 ? ' · sin máximo: anota el de uno de sus movimientos en «Máximos»' : ' · sin tu máximo (anótalo en «Máximos» al iniciar la sesión)') : ''}</small></li>`;
+      h += `<li><b>${esc(ps.length ? prim : it.raw)}</b>${ps.length && sec !== prim ? `<small class="exsub">${esc(sec)}</small>` : ''}${alt ? `<small>o ${esc(alt)}</small>` : ''}${optTxt ? `<small>Opcional: ${esc(optTxt)}</small>` : ''}<small>${esc(line || it.presc || '')}${esc(how)}${ref.how === 'none' && sets.some(s => s.pct) ? (ref.need ? ' · complejo sin kilos: anota tu máximo de ' + cxName(ref.need) + ' en «Máximos»' : ps.length > 1 ? ' · sin máximo: anota el de uno de sus movimientos en «Máximos»' : ' · sin tu máximo (anótalo en «Máximos» al iniciar la sesión)') : ''}</small></li>`;
     });
     h += '</ul>';
     if (w.kind !== 'transition') h += `<div class="actions"><button class="btn block${done ? ' ghost' : ''}" data-act="as-start" data-i="${si}">${done ? 'Registrar de nuevo' : '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5l11 6.5-11 6.5z" fill="currentColor"/></svg><span>Iniciar esta sesión</span>'}</button></div>`;
@@ -739,7 +770,7 @@
     }));
     // derivados de la semana: factor sobre el máximo del ejercicio principal (solo si el atleta no tiene máximo propio)
     const seen = {}; let frows = '';
-    (w.sessions || []).forEach(ses => (ses.items || []).forEach(it => mainParts(it).forEach(q => {
+    (w.sessions || []).forEach(ses => (ses.items || []).forEach(it => isComplex(mainParts(it)) ? null : mainParts(it).forEach(q => {   // en un complejo no rige (va sobre Snatch o C&J)
       const id = partId(q), d = DERIVED[id]; if (!d || seen[id]) return; seen[id] = 1;
       const key = factorKey(id), val = A.draft && typeof A.draft[key] === 'number' ? A.draft[key] : '';
       frows += `<div class="adj"><div><b>${esc(nameOf(q, A.names, lang()))}</b><small>% del ${esc(nameOf({ ex: d[0], src: d[0] }, A.names, lang()))} si no tiene máximo propio · por defecto ${Math.round(d[1] * 100)} %</small></div>` +

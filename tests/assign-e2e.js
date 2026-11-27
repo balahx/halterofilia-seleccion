@@ -196,7 +196,7 @@ const WEEKS = {
   await tab('semana'); await page.waitForTimeout(800);
   await page.evaluate(() => document.querySelectorAll('details.fold').forEach(d => { d.open = true; }));
   ok(/Snatch \+ Overhead Squat/.test(await txt('#view')), 'la semana muestra el complejo');
-  ok(/80 %[^|]*→ 80 kg/.test(await txt('#view')) && /primer movimiento con máximo/.test(await txt('#view')), '80 % del arranque (100 kg) = 80 kg, y avisa de dónde sale');
+  ok(/80 %[^|]*→ 80 kg/.test(await txt('#view')) && /complejo: % de tu Snatch/.test(await txt('#view')), '80 % del arranque (100 kg) = 80 kg, y avisa de dónde sale');
   await page.evaluate(() => document.querySelectorAll('details.fold').forEach(d => { d.open = true; }));
   await page.click('[data-act="as-start"][data-i="2"]'); await page.waitForTimeout(500); await tab('hoy'); await page.waitForTimeout(300);
   ok(/Snatch \+ Overhead Squat/.test(await txt('#view')) && (await page.locator('#view .exc [data-act="edit-max"]').filter({ hasText: /máximo|1RM/ }).count()) === 0 && /sin máximo propio/.test(await txt('#view')), 'en la sesión, el complejo no ofrece «Definir máximo»: avisa que usa el de su primer movimiento');
