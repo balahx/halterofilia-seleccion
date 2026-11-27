@@ -382,7 +382,7 @@
     const k = K_PRIV + C.user.uid;
     if (LS.get(k) === window.HalterPrivacy.VERSION) return;
     const mine = LS.get(K_PRIVNEW); LS.set(k, window.HalterPrivacy.VERSION); LS.del(K_PRIVNEW);
-    if (!mine) setTimeout(() => toast('Publicamos el aviso de privacidad: lo encuentras en Ajustes → Cuenta.'), 1500);
+    if (!mine) setTimeout(() => toast('Actualizamos el aviso de privacidad: lo encuentras en Ajustes → Cuenta.'), 1500);
   }
 
   /* Sexo elegido al crear la cuenta: solo vale para esa misma cuenta (por correo) */
@@ -452,7 +452,7 @@
     window.HalterBackup.init({ remote: () => C.remote, toast: toast, render: () => window.HalterApp.render(), err: dataErr, who: () => (C.user && C.user.email) || '' });
   }
   function deactivate() {
-    stopSync(); if (window.HalterAssign) window.HalterAssign.reset(); if (window.HalterBackup) window.HalterBackup.reset(); if (window.HalterCompare) window.HalterCompare.reset(); if (window.HalterComp) window.HalterComp.reset(); window.HalterApp.stop(); C.appRunning = false; C.role = null; LS.del(K_LAST);
+    stopSync(); if (window.HalterAssign) window.HalterAssign.reset(); if (window.HalterBackup) window.HalterBackup.reset(); if (window.HalterCompare) window.HalterCompare.reset(); if (window.HalterWellness) window.HalterWellness.reset(); if (window.HalterComp) window.HalterComp.reset(); window.HalterApp.stop(); C.appRunning = false; C.role = null; LS.del(K_LAST);
   }
 
   /* Datos de la pantalla «Más» (el resto lo arma app.js) */
@@ -500,7 +500,9 @@
     const stale = HA ? HA.stale(mem.map(x => x.id)) : [];
     if (stale.length) h += window.HalterApp.errorBox((stale.length === 1 ? 'Este atleta tiene' : 'Estos atletas tienen') + ' una semana asignada que ya no existe en el plan activo y no ven su semana: ' + stale.map(id => { const m = mem.find(x => x.id === id); return (m && m.name) || '(sin nombre)'; }).join(', ') + '. Asígnales una semana de nuevo con el botón «Semana».', { title: 'Semanas que ya no existen' });
     h += `<div class="card sec"><span class="eyebrow">Atletas aprobados (${mem.length})</span>`;
-    h += mem.length ? mem.map(p => `<div class="person"><div class="who-row">${av(p.name)}<div><b>${esc(p.name || '(sin nombre)')}</b><small>${esc(p.email || '')}</small>${HA ? `<small class="asg${HA.isStale(p.id) ? ' warn' : ''}">${esc(HA.summary(p.id))}</small>` : ''}</div></div><div class="acts">` +
+    const WL = window.HalterWellness;
+    if (WL && mem.length) WL.ensure(C.remote, mem.map(x => x.id), () => window.HalterApp.render());   // semáforo de bienestar (4.23.0): 1 lectura por atleta, reutilizada 10 min
+    h += mem.length ? mem.map(p => `<div class="person"><div class="who-row">${av(p.name)}<div><b>${esc(p.name || '(sin nombre)')}</b><small>${esc(p.email || '')}</small>${HA ? `<small class="asg${HA.isStale(p.id) ? ' warn' : ''}">${esc(HA.summary(p.id))}</small>` : ''}${WL ? WL.chip(p.id) : ''}</div></div><div class="acts">` +
       (HA ? `<button class="btn sm" data-act="as-open" data-uid="${esc(p.id)}">Semana</button>` : '') + cf('eq-remove', p.id, 'Quitar acceso') + '</div></div>').join('') : window.HalterApp.empty('team', 'Aún no has aprobado atletas', 'Cuando alguien solicite acceso, aprueba su solicitud aquí arriba.');
     h += '</div>';
     if (rej.length) h += `<div class="card sec"><span class="eyebrow">Rechazadas (${rej.length})</span>` + rej.map(p => personRow(p, `<button class="btn sm" data-act="eq-approve" data-uid="${esc(p.id)}">Aprobar</button>` + cf('eq-delreq', p.id, 'Borrar'))).join('') + '</div>';
@@ -539,7 +541,7 @@
 
   /* ---------- Acciones de las pantallas de ingreso ---------- */
   async function doLogout() {
-    try { stopSync(); if (window.HalterCompare) window.HalterCompare.reset(); if (window.HalterComp) window.HalterComp.reset(); if (window.HalterPlan) window.HalterPlan.reset(); if (C.appRunning) window.HalterApp.stop(); C.appRunning = false; LS.del(K_LAST); unwatch(); resetAccess(); C.mode = 'login'; C.err = ''; C.autoSent = false;
+    try { stopSync(); if (window.HalterCompare) window.HalterCompare.reset(); if (window.HalterWellness) window.HalterWellness.reset(); if (window.HalterComp) window.HalterComp.reset(); if (window.HalterPlan) window.HalterPlan.reset(); if (C.appRunning) window.HalterApp.stop(); C.appRunning = false; LS.del(K_LAST); unwatch(); resetAccess(); C.mode = 'login'; C.err = ''; C.autoSent = false;
       if (C.remote) await C.remote.signOut(); } catch (e) { /* sin conexión: igual se cierra la sesión local */ }
     C.user = null; C.phase = 'signedout'; showGate(true);
   }

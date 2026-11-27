@@ -786,27 +786,59 @@ function recalcPct(exId) {
   if (!s) return;
   s.items.forEach(it => { if (it.exId === exId) it.sets.forEach(x => { if (e.max > 0 && x.kg > 0) x.pct = Math.round(x.kg / e.max * 1000) / 10; }); });
 }
+/* 4.23.0: encuesta de bienestar obligatoria antes de CADA sesión. `go` inicia la sesión y devuelve la sesión creada (o null). */
+function askWellness(go) {
+  if (!window.HalterWellness) { go(); return; }   // sin el módulo (no debería pasar): no se bloquea el entrenamiento
+  openSheet('wb', { ans: {}, obs: '', consent: false, needConsent: !S.profile.wbConsent, go: go });
+}
+function wellnessGo() {
+  const sh = ui.sheet, W = window.HalterWellness;
+  if (!sh || sh.kind !== 'wb' || !W || !W.ready(sh)) return;
+  const go = sh.go, ans = Object.assign({}, sh.ans), obs = sh.obs, consent = sh.needConsent;
+  closeSheet();
+  const s = go();
+  if (!s) return;
+  if (consent) S.profile.wbConsent = ymd(new Date());
+  if (!Array.isArray(S.wellness)) S.wellness = [];
+  S.wellness.push(W.pure.make(ans, obs, uid(), Date.now(), s.date || ymd(new Date()), s.id));
+  save(true);
+}
+function markWellnessDiscarded(sid) {
+  const w = (S.wellness || []).find(x => x.sid === sid);
+  if (w) w.disc = true;
+}
 function startSession(dayIdx) {
   if (S.demo) { openSheet('demo'); return; }
   if (activeSession()) return;
+  askWellness(() => startSessionNow(dayIdx));
+}
+function startSessionNow(dayIdx) {
+  if (!S || activeSession()) return null;
   const s = newSession(dayIdx);
   S.sessions.push(s);
   T.mode = S.profile.timerMode; T.label = '';
   tReset(s.items[0] && s.items[0].rest ? s.items[0].rest : S.profile.rest);
   save(true); ui.tab = 'hoy'; render(); window.scrollTo(0, 0);
+  return s;
 }
-/* Sesión armada desde fuera (la semana asignada). build(S) devuelve la sesión, y puede agregar ejercicios a S. */
+/* Sesión armada desde fuera (la semana asignada). build(S) devuelve la sesión, y puede agregar ejercicios a S.
+   4.23.0: primero la encuesta de bienestar; devuelve true si la encuesta quedó abierta (la sesión empieza al responderla). */
 function startPlanned(build) {
   if (!S) return false;
   if (S.demo) { openSheet('demo'); return false; }
   if (activeSession()) { toast('Ya tienes una sesión en curso. Termínala o descártala antes de iniciar otra.'); ui.tab = 'hoy'; render(); return false; }
-  const s = build(S); if (!s) return false;
+  askWellness(() => startPlannedNow(build));
+  return true;
+}
+function startPlannedNow(build) {
+  if (!S || activeSession()) return null;
+  const s = build(S); if (!s) return null;
   stampPlanned(s);
   S.sessions.push(s);
   T.mode = S.profile.timerMode; T.label = '';
   tReset(s.items[0] && s.items[0].rest ? s.items[0].rest : S.profile.rest);
   save(true); ui.tab = 'hoy'; render(); window.scrollTo(0, 0);
-  return true;
+  return s;
 }
 function toggleDone(i, j) {
   const s = activeSession(), it = s.items[i], st = it.sets[j], e = ex(it.exId);
@@ -880,6 +912,7 @@ function finalize(mode) {
 function discardActive() {
   const s = activeSession();
   if (!s) return;
+  markWellnessDiscarded(s.id);   // la encuesta se conserva (la ve el entrenador)
   S.sessions = S.sessions.filter(x => x.id !== s.id);
   tPause(); tReset(); save(true); closeSheet(); render(); syncWake();
 }
@@ -1039,6 +1072,7 @@ function renderSheet() {
   switch (sh.kind) {
     case 'settings': title = 'Ajustes'; body = settingsHTML(); break;
     case 'report': title = 'Reportar un problema'; body = '<p class="muted">Cuéntanos qué pasó. Se arma un texto con la versión, el tipo de teléfono y los últimos errores (sin tus datos de entrenamiento). Cópialo o compártelo con quien administra la app.</p><label class="lab" for="rpNote">Qué pasó</label><textarea class="txt area" id="rpNote" data-f="rpnote" rows="3" maxlength="500" placeholder="Ej.: al marcar una serie la pantalla quedó en blanco">' + esc(sh.note || '') + '</textarea><label class="lab" for="rpText">Texto del reporte</label><textarea class="txt area" id="rpText" rows="8" readonly>' + esc(problemReport(sh.note)) + '</textarea><div class="stack"><button class="btn" data-act="report-copy">Copiar reporte</button>' + (navigator.share ? '<button class="btn ghost" data-act="report-share">Compartir</button>' : '') + '</div>'; break;
+    case 'wb': title = 'Antes de entrenar'; body = window.HalterWellness ? window.HalterWellness.sheetHTML(sh) : ''; break;
     case 'privacy': title = 'Aviso de privacidad'; body = window.HalterPrivacy ? window.HalterPrivacy.html(true) : ''; break;
     case 'pick': title = 'Elegir ejercicio'; body = '<input class="txt" id="pickQ" data-f="pickQ" type="search" placeholder="Buscar ejercicio" autocomplete="off" aria-label="Buscar ejercicio"><div id="pickList">' + pickList(sh.q || '') + '</div><div class="row-end"><button class="btn ghost sm" data-act="ex-new">+ Crear ejercicio</button></div>'; break;
     case 'ex': title = sh.id ? 'Editar ejercicio' : 'Nuevo ejercicio'; body = exSheetHTML(sh.id); break;
@@ -1097,6 +1131,9 @@ function onField(t) {
     case 'srpe': if (s) { const v = parseInt(t.value, 10); if (v >= 1 && v <= 10) s.srpe = v; else delete s.srpe; save(); } break;
     case 'durMin': if (s) { const v = parseInt(t.value, 10); if (v >= 1 && v <= 600) s.durMin = v; else delete s.durMin; save(); } break;
     case 'bwq': break;
+    case 'wb': if (ui.sheet && ui.sheet.kind === 'wb' && t.checked) { const v = parseInt(t.value, 10); if (v >= 1 && v <= 5) ui.sheet.ans[t.dataset.k] = v; if (window.HalterWellness) window.HalterWellness.refreshSheet(ui.sheet); } break;
+    case 'wbobs': if (ui.sheet && ui.sheet.kind === 'wb') ui.sheet.obs = t.value; break;
+    case 'wbok': if (ui.sheet && ui.sheet.kind === 'wb') { ui.sheet.consent = t.checked; if (window.HalterWellness) window.HalterWellness.refreshSheet(ui.sheet); } break;
     case 'rpnote': { if (ui.sheet && ui.sheet.kind === 'report') { ui.sheet.note = t.value; const r = $('#rpText'); if (r) r.value = problemReport(t.value); } break; }
     case 'zoom': lsSet(ZOOM_KEY, t.checked ? '1' : '0'); applyZoom(); toast(t.checked ? 'Zoom permitido en este dispositivo.' : 'Pantalla fija otra vez.'); break;
     case 'inote': if (s) { const it = s.items[+t.closest('.exc').dataset.i]; if (it) { it.note = t.value.slice(0, 200); save(); } } break;
@@ -1194,6 +1231,7 @@ document.addEventListener('click', e => {
     case 'sheet-close': closeSheet(); break;
     case 'to-prog': closeSheet(); ui.tab = 'prog'; render(); window.scrollTo(0, 0); break;
     case 'start': startSession(t.dataset.d === undefined ? null : +t.dataset.d); break;
+    case 'wb-go': wellnessGo(); break;
     case 'tick': { const row = t.closest('.set'); toggleDone(+row.dataset.i, +row.dataset.j); break; }
     case 'add-set': {
       const it = s.items[+t.dataset.i], last = it.sets[it.sets.length - 1];

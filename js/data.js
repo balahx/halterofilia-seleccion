@@ -42,7 +42,7 @@ export function defaultExercises() {
 export function freshState() {
   return {
     v: 1, demo: false, profile: Object.assign({}, DEFAULT_PROFILE), exercises: defaultExercises(),
-    plan: { days: Array.from({ length: 7 }, () => ({ on: false, name: '', items: [] })) }, sessions: []
+    plan: { days: Array.from({ length: 7 }, () => ({ on: false, name: '', items: [] })) }, sessions: [], wellness: []
   };
 }
 
@@ -97,5 +97,6 @@ export function normalize(o) {
     defaultExercises().filter(e => e.cat === 'cmplx' && !o.exercises.some(x => x.id === e.id)).forEach(e => o.exercises.push(e));
   }
   while (o.plan.days.length < 7) o.plan.days.push({ on: false, name: '', items: [] });
+  if (!Array.isArray(o.wellness)) o.wellness = [];   // 4.23.0: encuestas de bienestar antes de entrenar
   return o;
 }

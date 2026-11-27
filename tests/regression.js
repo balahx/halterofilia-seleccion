@@ -11,6 +11,7 @@ const ok = (c, m) => console.log((c ? 'OK   ' : 'FAIL ') + m);
   const errs = [];
   const mk = async (scheme, w, h) => {
     const ctx = await browser.newContext({ viewport: { width: w || 390, height: h || 844 }, deviceScaleFactor: 2, colorScheme: scheme || 'light' });
+    await require('./wb-auto.js')(ctx);   // 4.23.0: responde sola la encuesta de bienestar (se prueba en wellness-e2e.js)
     await ctx.addInitScript(() => { window.HALTER_REMOTE_FACTORY = () => ({ init: () => new Promise(() => {}) }); }); /* la nube no responde: la prueba usa el modo local */
     const page = await ctx.newPage(); await page.route(/fonts\.(googleapis|gstatic)\.com/, r => r.abort());
     page.on('pageerror', e => errs.push('PAGEERROR ' + e.message));

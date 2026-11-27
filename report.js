@@ -9,6 +9,7 @@
   'use strict';
   const AP = () => (typeof module !== 'undefined' && module.exports ? require('./assign.js') : root.HalterAssignPure || (root.HalterAssign && root.HalterAssign.pure));
   const mainParts = item => (item.alts && item.alts[0] && item.alts[0].p) || [];
+  const WP = () => (typeof module !== 'undefined' && module.exports ? require('./wellness.js') : root.HalterWellnessPure);
 
   /* «3» → 3; «1+2» (complex) → 3; vacío → 0 */
   function parseReps(s) {
@@ -123,20 +124,51 @@
   const dayName = d => DAYS[d] || '';
   const dateEs = ymd => { if (!/^\d{4}-\d{2}-\d{2}$/.test(ymd || '')) return ymd || ''; const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('es-CL', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' }); };
 
+  /* ---------- Bienestar antes de entrenar (4.23.0) ---------- */
+  const shiftYmd = (ymd, n) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d, 12) + n * 86400000).toISOString().slice(0, 10); };
+  const wbList = a => { const W = WP(); return W ? (a.wellness || []).filter(W.valid).slice().sort((x, y) => x.at - y.at) : []; };
+  /* Encuesta de cada sesión registrada (por el id de la sesión) */
+  function wbBySid(a) { const m = {}; wbList(a).forEach(e => { if (e.sid) m[e.sid] = e; }); return m; }
+  /* Encuestas de un rango de fechas cuya sesión no quedó registrada (descartada o borrada) */
+  function wbOrphans(a, from, to) {
+    const ended = {}; (a.sessions || []).forEach(x => { if (x.endedAt) ended[x.id] = 1; });
+    return wbList(a).filter(e => e.date >= from && e.date <= to && !(e.sid && ended[e.sid]));
+  }
+  const sesTon = rec => (rec.items || []).reduce((t, i) => t + doneSummary(i.sets).ton, 0);
+  /* Tendencia: las 8 semanas (lunes a domingo) que terminan en la semana de `anchor`, con bienestar medio y la carga */
+  function wbTrend(a, anchor, weeks) {
+    const W = WP(), list = wbList(a), out = [], first = weekSpan(anchor).from;
+    for (let k = (weeks || 8) - 1; k >= 0; k--) {
+      const from = shiftYmd(first, -7 * k), to = shiftYmd(from, 6);
+      const ses = (a.sessions || []).filter(x => x.endedAt && x.date >= from && x.date <= to);
+      const st = W ? W.stats(list.filter(e => e.date >= from && e.date <= to)) : { n: 0, avg: null };
+      out.push({ from: from, to: to, n: st.n, avg: st.avg, sessions: ses.length, ton: Math.round(ses.reduce((t, x) => t + sesTon(x), 0)) });
+    }
+    return out;
+  }
+  function wbWeek(a, from, to) {
+    const W = WP(); if (!W) return null;
+    const list = wbList(a).filter(e => e.date >= from && e.date <= to);
+    return { from: from, to: to, stats: W.stats(list), orphans: wbOrphans(a, from, to), trend: wbTrend(a, from, 8) };
+  }
+  const wbLine = e => { const W = WP(); return W ? W.total(e) + '/25 (' + W.itemsText(e) + ')' : ''; };
+  const todayYmd = a => a.today || new Date().toISOString().slice(0, 10);
+
   /* Informe de una semana del plan: cada sesión planificada frente a lo registrado */
   function weekReport(a) {
     const week = a.week, sessions = [], sum = { plannedSessions: 0, doneSessions: 0, plannedSets: 0, doneSets: 0, reps: 0, ton: 0, rpeSum: 0, rpeN: 0 };
-    const notes = [];
+    const notes = [], wbs = wbBySid(a);
     (week.sessions || []).forEach((ses, si) => {
       const rec = findRecord(a.sessions || [], a.planId, week.id, si), planned = plannedByEx(week, si, a.names, a.adj);
       const rep = sessionReport(rec, planned, a);
       const at = a.done && a.done[a.planId + '_' + week.id + '_' + si];
       rep.index = si; rep.label = dayName(ses.day) + (ses.name && ses.name !== dayName(ses.day) ? ' · ' + ses.name : ''); rep.completedAt = at || null;
-      rep.status = rec ? 'done' : 'missing';
+      rep.status = rec ? 'done' : 'missing'; rep.wb = rec ? wbs[rec.id] || null : null;
       sessions.push(rep);
       sum.plannedSessions++; if (rec) sum.doneSessions++;
       sum.plannedSets += rep.totals.plannedSets; sum.doneSets += rep.totals.doneSets; sum.reps += rep.totals.reps; sum.ton += rep.totals.ton;
       if (rep.totals.rpe != null) { sum.rpeSum += rep.totals.rpe; sum.rpeN++; }
+      if (rep.wb && rep.wb.obs) notes.push({ label: rep.label + ' · encuesta de bienestar' + (rep.date ? ' (' + dateEs(rep.date) + ')' : ''), text: rep.wb.obs });
       if (rep.notes) notes.push({ label: rep.label + (rep.date ? ' (' + dateEs(rep.date) + ')' : ''), text: rep.notes });
       rep.items.forEach(it => { if (it.note) notes.push({ label: rep.label + ' · ' + itemName(it.name) + (rep.date ? ' (' + dateEs(rep.date) + ')' : ''), text: it.note }); });
     });
@@ -145,12 +177,15 @@
     const own = (a.sessions || []).filter(x => x.plan && x.plan.planId === a.planId && x.plan.weekId === week.id && x.endedAt && x.date).map(x => x.date).sort();
     const rng = a.range || (own.length ? weekSpan(own[0]) : null);
     if (rng) (a.sessions || []).filter(x => x.endedAt && !x.plan && x.date >= rng.from && x.date <= rng.to).sort((x, y) => x.startedAt - y.startedAt).forEach(rec => {
-      const rep = sessionReport(rec, null, a); rep.label = rec.name || 'Sesión'; rep.plan = rec.routine ? 'Rutina «' + (rec.routine.name || rec.name || '') + '»' : 'Sesión libre'; rep.status = 'done'; others.push(rep);
+      const rep = sessionReport(rec, null, a); rep.label = rec.name || 'Sesión'; rep.plan = rec.routine ? 'Rutina «' + (rec.routine.name || rec.name || '') + '»' : 'Sesión libre'; rep.status = 'done'; rep.wb = wbs[rec.id] || null; others.push(rep);
       sum.reps += rep.totals.reps; sum.ton += rep.totals.ton;
+      if (rep.wb && rep.wb.obs) notes.push({ label: rep.label + ' · encuesta de bienestar' + (rep.date ? ' (' + dateEs(rep.date) + ')' : ''), text: rep.wb.obs });
       if (rep.notes) notes.push({ label: rep.label + (rep.date ? ' (' + dateEs(rep.date) + ')' : ''), text: rep.notes });
       rep.items.forEach(it => { if (it.note) notes.push({ label: rep.label + ' · ' + itemName(it.name) + (rep.date ? ' (' + dateEs(rep.date) + ')' : ''), text: it.note }); });
     });
-    return { kind: 'week', athlete: a.athlete, others: others, title: 'Semana ' + week.week + (a.stage ? ' · ' + a.stage : '') + (week.kind === 'transition' ? ' · transición' : ''), transition: week.kind === 'transition',
+    const span = rng || weekSpan(todayYmd(a)), wb = wbWeek(a, span.from, span.to);
+    if (wb) wb.orphans.forEach(e => { if (e.obs) notes.push({ label: 'Encuesta sin sesión registrada (' + dateEs(e.date) + ')', text: e.obs }); });
+    return { kind: 'week', athlete: a.athlete, others: others, wb: wb, wbDated: !!rng, title: 'Semana ' + week.week + (a.stage ? ' · ' + a.stage : '') + (week.kind === 'transition' ? ' · transición' : ''), transition: week.kind === 'transition',
       sessions: sessions, notes: notes,
       totals: { plannedSessions: sum.plannedSessions, doneSessions: sum.doneSessions, plannedSets: sum.plannedSets, doneSets: sum.doneSets, reps: sum.reps, ton: Math.round(sum.ton), rpe: sum.rpeN ? r1(sum.rpeSum / sum.rpeN) : null } };
   }
@@ -158,7 +193,7 @@
   /* Informe de un día: todas las sesiones registradas esa fecha (del plan o libres) */
   function dayReport(a) {
     const day = (a.sessions || []).filter(s => s.date === a.date && s.endedAt).sort((x, y) => x.startedAt - y.startedAt);
-    const out = [], notes = [], sum = { doneSets: 0, plannedSets: 0, reps: 0, ton: 0, rpeSum: 0, rpeN: 0 };
+    const out = [], notes = [], sum = { doneSets: 0, plannedSets: 0, reps: 0, ton: 0, rpeSum: 0, rpeN: 0 }, wbs = wbBySid(a);
     day.forEach(rec => {
       let planned = null, extra = '';
       if (rec.plan) {
@@ -166,13 +201,16 @@
         if (wk) { planned = plannedByEx(wk, rec.plan.idx, a.names, (a.adjFor && a.adjFor(rec.plan.planId, rec.plan.weekId)) || {}); extra = 'Semana ' + wk.week + ' · ' + dayName(((wk.sessions || [])[rec.plan.idx] || {}).day); }
       }
       if (!extra) extra = rec.routine ? 'Rutina «' + (rec.routine.name || rec.name || '') + '»' : 'Sesión libre';
-      const rep = sessionReport(rec, planned, a); rep.label = rec.name || 'Sesión'; rep.plan = extra; rep.status = 'done'; out.push(rep);
+      const rep = sessionReport(rec, planned, a); rep.label = rec.name || 'Sesión'; rep.plan = extra; rep.status = 'done'; rep.wb = wbs[rec.id] || null; out.push(rep);
+      if (rep.wb && rep.wb.obs) notes.push({ label: rep.label + ' · encuesta de bienestar', text: rep.wb.obs });
       sum.doneSets += rep.totals.doneSets; sum.plannedSets += rep.totals.plannedSets; sum.reps += rep.totals.reps; sum.ton += rep.totals.ton;
       if (rep.totals.rpe != null) { sum.rpeSum += rep.totals.rpe; sum.rpeN++; }
       if (rep.notes) notes.push({ label: rep.label, text: rep.notes });
       rep.items.forEach(it => { if (it.note) notes.push({ label: rep.label + ' · ' + itemName(it.name), text: it.note }); });
     });
-    return { kind: 'day', athlete: a.athlete, title: dateEs(a.date), sessions: out, notes: notes,
+    const orphans = wbOrphans(a, a.date, a.date);
+    orphans.forEach(e => { if (e.obs) notes.push({ label: 'Encuesta sin sesión registrada', text: e.obs }); });
+    return { kind: 'day', athlete: a.athlete, title: dateEs(a.date), sessions: out, notes: notes, wb: WP() ? { orphans: orphans } : null,
       totals: { plannedSessions: 0, doneSessions: out.length, plannedSets: sum.plannedSets, doneSets: sum.doneSets, reps: sum.reps, ton: Math.round(sum.ton), rpe: sum.rpeN ? r1(sum.rpeSum / sum.rpeN) : null } };
   }
 
@@ -184,6 +222,22 @@
     return (plan ? 'Plan ' + plan + ' → ' : '') + done;
   }
   const completedText = ms => new Date(ms).toLocaleString('es-CL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit', timeZone: 'America/Santiago' });
+
+  const shortD = ymd => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d, 12)).toLocaleDateString('es-CL', { day: 'numeric', month: 'short', timeZone: 'UTC' }); };
+  const tonTxt = n => n.toLocaleString('es-CL');
+  function wbText(r, L) {
+    const wb = r.wb, W = WP(); if (!wb || !W) return;
+    if (wb.orphans && wb.orphans.length) {
+      L.push(''); L.push('ENCUESTAS SIN SESIÓN REGISTRADA (descartadas o borradas)');
+      wb.orphans.forEach(e => L.push('  - ' + dateEs(e.date) + ': ' + wbLine(e) + (e.obs ? ' · Obs.: ' + e.obs : '')));
+    }
+    if (r.kind !== 'week') return;
+    L.push(''); L.push('BIENESTAR ANTES DE ENTRENAR' + (r.wbDated ? '' : ' (semana calendario actual)'));
+    const st = wb.stats;
+    L.push(st.n ? '  Promedio ' + W.fmt1(st.avg) + '/25 en ' + st.n + (st.n === 1 ? ' encuesta' : ' encuestas') + ' · ' + W.KEYS.map(k => W.SHORT[k] + ' ' + W.fmt1(st.items[k])).join(' · ') : '  Sin encuestas esa semana.');
+    L.push('  Tendencia (8 semanas): bienestar medio, tonelaje y sesiones');
+    wb.trend.forEach(t => L.push('  - Semana del ' + shortD(t.from) + ': ' + (t.n ? W.fmt1(t.avg) + '/25 (' + t.n + ')' : 'sin encuestas') + ' · ' + tonTxt(t.ton) + ' kg · ' + t.sessions + (t.sessions === 1 ? ' sesión' : ' sesiones')));
+  }
 
   /* Texto para copiar o compartir */
   function toText(r) {
@@ -198,6 +252,7 @@
     r.sessions.forEach(s => {
       L.push('');
       L.push((s.label || 'Sesión') + (s.plan ? ' [' + s.plan + ']' : '') + ' — ' + (s.registered ? 'registrada' + (s.date ? ' el ' + dateEs(s.date) : '') + (s.durationMin ? ' (' + s.durationMin + ' min)' : '') : 'SIN REGISTRAR') + (s.completedAt ? ' · cumplida ' + completedText(s.completedAt) : ''));
+      if (s.wb) { L.push('  Bienestar antes de entrenar: ' + wbLine(s.wb)); if (s.wb.obs) L.push('  Obs. de la encuesta: ' + s.wb.obs); }
       s.items.forEach(it => { L.push('  • ' + itemName(it.name) + (STATUS[it.status] ? ' [' + STATUS[it.status] + ']' : '') + ': ' + itemLine(it)); if (it.note) L.push('      Obs.: ' + it.note); });
       if (s.notes) L.push('  Observaciones: ' + s.notes);
     });
@@ -205,16 +260,18 @@
       L.push(''); L.push('OTRAS SESIONES DE LA SEMANA (rutinas y libres)');
       r.others.forEach(s => {
         L.push((s.label || 'Sesión') + ' [' + s.plan + '] — registrada' + (s.date ? ' el ' + dateEs(s.date) : '') + (s.durationMin ? ' (' + s.durationMin + ' min)' : ''));
+        if (s.wb) { L.push('  Bienestar antes de entrenar: ' + wbLine(s.wb)); if (s.wb.obs) L.push('  Obs. de la encuesta: ' + s.wb.obs); }
         s.items.forEach(it => { L.push('  • ' + itemName(it.name) + (STATUS[it.status] ? ' [' + STATUS[it.status] + ']' : '') + ': ' + itemLine(it)); if (it.note) L.push('      Obs.: ' + it.note); });
         if (s.notes) L.push('  Observaciones: ' + s.notes);
       });
     }
+    wbText(r, L);
     if (r.notes.length) { L.push(''); L.push('OBSERVACIONES DEL ATLETA'); r.notes.forEach(n => L.push('  - ' + n.label + ': ' + n.text)); }
     else if (r.sessions.some(s => s.registered)) { L.push(''); L.push('Sin observaciones del atleta.'); }
     return L.join('\n');
   }
 
-  const pure = { weekSpan, selfPlanned, parseReps, plannedByEx, doneSummary, plannedSummary, sessionReport, findRecord, weekReport, dayReport, toText, dateEs };
+  const pure = { wbBySid, wbOrphans, wbTrend, wbWeek, weekSpan, selfPlanned, parseReps, plannedByEx, doneSummary, plannedSummary, sessionReport, findRecord, weekReport, dayReport, toText, dateEs };
   if (typeof module !== 'undefined' && module.exports) module.exports = pure;
   if (!root.document) { root.HalterReportPure = pure; return; }
 
@@ -237,14 +294,15 @@
     });
   }
   function parseRecords(list) {
-    const sessions = [], exercises = {};
+    const sessions = [], exercises = {}, wellness = [], W = WP();
     list.forEach(x => {
       if (x.del || typeof x.d !== 'string') return;
       let o; try { o = JSON.parse(x.d); } catch (e) { return; }
+      if (W && typeof x.id === 'string' && x.id.slice(0, 2) === 'w_') { if (W.valid(o) && 'w_' + o.id === x.id) wellness.push(o); return; }
       if (x.t === 'session' && o && Array.isArray(o.items)) sessions.push(o);
       else if (x.t === 'exercise' && o && o.id) exercises[o.id] = { en: o.en || o.name, es: o.es || o.name, name: o.name };
     });
-    return { sessions: sessions, exercises: exercises };
+    return { sessions: sessions, exercises: exercises, wellness: wellness };
   }
   function start(uid) {
     if (R.uid === uid && unsub) return;
@@ -295,7 +353,7 @@
     H.remote().getCol('users/' + uid + '/completions', { planId: planId, weekId: weekId }).then(list => { list.forEach(x => { R.doneMap[x.id] = x.completedAt; }); H.render(); }).catch(() => { /* sin permiso o sin conexión */ });
   }
   function build(ctx) {
-    const athlete = ctx.name, common = { athlete: athlete, names: ctx.names, exNames: R.recs.exercises, sessions: R.recs.sessions, lang: ctx.lang, done: Object.assign({}, R.doneMap, ctx.done), planId: ctx.planId };
+    const athlete = ctx.name, common = { athlete: athlete, names: ctx.names, exNames: R.recs.exercises, sessions: R.recs.sessions, wellness: R.recs.wellness || [], today: ymdChile(Date.now()), lang: ctx.lang, done: Object.assign({}, R.doneMap, ctx.done), planId: ctx.planId };
     if (R.mode === 'day') {
       (R.recs.sessions || []).filter(s => s.date === R.date && s.plan).forEach(s => needAdj(ctx.uid, s.plan.planId, s.plan.weekId));
       return dayReport(Object.assign({}, common, { date: R.date, weeks: ctx.weeks, adjFor: (p, w) => R.adj[ctx.uid + '_' + p + '_' + w] }));
@@ -304,6 +362,19 @@
     needAdj(ctx.uid, ctx.planId, w.id); needDone(ctx.uid, ctx.planId, w.id);
     const st = ctx.stages.find(x => x.id === w.stageId);
     return weekReport(Object.assign({}, common, { week: w, adj: R.adj[ctx.uid + '_' + ctx.planId + '_' + w.id] || {}, stage: st ? st.name : '' }));
+  }
+
+  function wbHTML(r) {
+    const wb = r.wb, W = WP(); if (!wb || !W) return '';
+    let h = '';
+    if (wb.orphans && wb.orphans.length) h += '<h3>Encuestas sin sesión registrada</h3><p class="muted">Sesiones descartadas o borradas: la encuesta se conserva.</p><ul class="plain">' + wb.orphans.map(e => `<li><b>${esc(dateEs(e.date))}: ${W.total(e)}/25</b><small>${esc(W.itemsText(e))}</small>${e.obs ? `<small class="inote-h">“${esc(e.obs)}”</small>` : ''}</li>`).join('') + '</ul>';
+    if (r.kind !== 'week') return h;
+    const st = wb.stats;
+    h += '<h3>Bienestar antes de entrenar</h3>' + (r.wbDated ? '' : '<p class="muted">Sin sesiones del plan registradas esa semana: se muestra la semana calendario actual.</p>');
+    h += st.n ? `<div class="rp-stats"><div class="rp-stat"><b>${esc(W.fmt1(st.avg))}/25</b><small>promedio (${st.n})</small></div>` + W.KEYS.map(k => `<div class="rp-stat"><b>${esc(W.fmt1(st.items[k]))}</b><small>${esc(W.SHORT[k])}</small></div>`).join('') + '</div>' : '<p class="muted">Sin encuestas esa semana.</p>';
+    h += '<table class="wbtrend"><caption>Tendencia de 8 semanas</caption><thead><tr><th scope="col">Semana del</th><th scope="col">Bienestar</th><th scope="col">Tonelaje</th><th scope="col">Sesiones</th></tr></thead><tbody>' +
+      wb.trend.map(t => `<tr><td>${esc(shortD(t.from))}</td><td>${t.n ? esc(W.fmt1(t.avg)) + '/25 <small>(' + t.n + ')</small>' : '–'}</td><td>${esc(tonTxt(t.ton))} kg</td><td>${t.sessions}</td></tr>`).join('') + '</tbody></table>';
+    return h;
   }
 
   const BADGE = { ok: ['ok', 'Completo'], partial: ['warn', 'Parcial'], omitted: ['bad', 'Omitido'], pending: ['', 'Sin registrar'], extra: ['', 'Extra'], free: ['', ''] };
@@ -317,6 +388,7 @@
     const sesHTML = s => {
       let h = `<div class="rp-ses"><div class="person"><div><b>${esc(s.label || 'Sesión')}</b><small>${s.registered ? 'Registrada' + (s.date ? ' el ' + esc(dateEs(s.date)) : '') + (s.durationMin ? ' · ' + s.durationMin + ' min' : '') : 'Sin registrar'}${s.plan ? ' · ' + esc(s.plan) : ''}${s.completedAt ? ' · cumplida ' + esc(completedText(s.completedAt)) : ''}</small></div>` +
         (r.kind === 'week' && s.kind !== undefined && !s.isOther ? (s.registered ? '<span class="badge ok">Registrada</span>' : '<span class="badge bad">Sin registrar</span>') : '') + '</div><ul class="plain">';
+      if (s.wb) { const W = WP(); h += `<li class="wbrep"><b>Bienestar antes de entrenar: ${W.total(s.wb)}/25</b><small>${esc(W.itemsText(s.wb))}</small>${s.wb.obs ? `<small class="inote-h">“${esc(s.wb.obs)}”</small>` : ''}</li>`; }
       s.items.forEach(it => {
         const b = BADGE[it.status] || ['', ''];
         h += `<li><b>${esc(it.name.p)}</b>${it.name.s ? `<small class="exsub">${esc(it.name.s)}</small>` : ''}<small>${esc(itemLine(it))}</small>${it.note ? `<small class="inote-h">“${esc(it.note)}”</small>` : ''}${b[1] ? `<span class="badge ${b[0]}">${b[1]}</span>` : ''}</li>`;
@@ -326,6 +398,7 @@
     };
     r.sessions.forEach(s => { h += sesHTML(s); });
     if (r.others && r.others.length) { h += '<h3>Otras sesiones de la semana</h3><p class="muted">Rutinas especiales y entrenamientos libres del atleta.</p>'; r.others.forEach(s => { s.isOther = true; h += sesHTML(s); }); }
+    h += wbHTML(r);
     h += '<h3>Observaciones del atleta</h3>' + (r.notes.length ? '<ul class="plain">' + r.notes.map(n => `<li><b>${esc(n.label)}</b><small>${esc(n.text)}</small></li>`).join('') + '</ul>' : '<p class="muted">Sin observaciones.</p>');
     return h;
   }

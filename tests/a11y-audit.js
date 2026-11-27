@@ -42,6 +42,7 @@ const CHECK = () => {
   for (const [w, scheme] of [[360, 'light'], [360, 'dark'], [390, 'light']]) {
     console.log('Pantalla de ' + w + ' px · ' + scheme);
     const ctx = await br.newContext({ viewport: { width: w, height: 780 }, serviceWorkers: 'block', colorScheme: scheme });
+    await require('./wb-auto.js')(ctx);   // 4.23.0: responde sola la encuesta de bienestar (se prueba en wellness-e2e.js)
     await ctx.clock.install({ time: new Date('2026-11-04T10:00:00-03:00') });
     const page = await ctx.newPage();
     page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/net::ERR/.test(m.text())) errors.push(m.text()); });

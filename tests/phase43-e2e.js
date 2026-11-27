@@ -10,6 +10,7 @@ let fails = 0; const ok = (c, m) => { if (!c) fails++; console.log((c ? '  ✓ '
   await new Promise(r => srv.listen(0, r)); const URL = 'http://localhost:' + srv.address().port + '/';
   const br = await chromium.launch(), errors = [];
   const ctx = await br.newContext({ viewport: { width: 390, height: 780 }, serviceWorkers: 'block' });
+  await require('./wb-auto.js')(ctx);   // 4.23.0: responde sola la encuesta de bienestar (se prueba en wellness-e2e.js)
   await ctx.clock.install({ time: new Date('2026-11-04T10:00:00-03:00') });   // miércoles
   const page = await ctx.newPage();
   page.on('pageerror', e => errors.push(e.message)); page.on('console', m => { if (m.type() === 'error' && !/fonts\.g|net::ERR/.test(m.text())) errors.push(m.text()); });

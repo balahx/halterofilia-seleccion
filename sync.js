@@ -6,7 +6,9 @@
        u: hora de la última modificación en el dispositivo (ms),   // decide quién gana: el más reciente
        del: true,                      // registro borrado (se conserva para avisar a los otros dispositivos)
        at: hora del servidor }         // solo sirve para pedir "lo que cambió desde la última vez"
-   Claves: profile, plan, e_<id del ejercicio>, s_<id de la sesión>.
+   Claves: profile, plan, e_<id del ejercicio>, s_<id de la sesión>, w_<id de la encuesta de bienestar> y wb (resumen de las
+   encuestas para el semáforo del entrenador; solo se escribe, cada dispositivo lo calcula). Las encuestas (4.23.0) van con
+   t = 'session' para que sirvan las reglas ya publicadas (ver wellness.js).
    Sin Cloud Functions. Funciona sin conexión: los cambios quedan en una cola guardada en el dispositivo y se
    envían cuando vuelve la conexión. */
 (function (root) {
@@ -28,13 +30,18 @@
   function clockSkew(dateHeader, t0, t1) { const s = Date.parse(dateHeader); return isFinite(s) ? (s + 500) - (t0 + t1) / 2 : null; }
   /* Solo se corrige si el reloj está desviado 1 min o más (menos es ruido de la medición) y hasta 30 días (más es dato dudoso) */
   function usableSkew(skew) { return skew != null && isFinite(skew) && Math.abs(skew) >= 60000 && Math.abs(skew) <= 30 * 86400000 ? Math.round(skew) : 0; }
-  const typeOf = key => key === 'profile' ? 'profile' : key === 'plan' ? 'plan' : key.charAt(0) === 'e' ? 'exercise' : 'session';
+  const typeOf = key => key === 'profile' ? 'profile' : key === 'plan' ? 'plan' : key.charAt(0) === 'e' ? 'exercise' : 'session';   // w_… y wb también son 'session'
+  const W = () => root.HalterWellnessPure || (typeof module !== 'undefined' && module.exports ? require('./wellness.js') : null);
+  const isWb = key => key.slice(0, 2) === 'w_';
 
   /* Estado → { clave: texto JSON } */
   function toRecords(S) {
     const r = { profile: JSON.stringify(S.profile), plan: JSON.stringify(S.plan) };
     for (const e of S.exercises) r['e_' + e.id] = JSON.stringify(e);
     for (const s of S.sessions) r['s_' + s.id] = JSON.stringify(s);
+    const w = W(), list = Array.isArray(S.wellness) ? S.wellness : [];
+    for (const e of list) r['w_' + e.id] = JSON.stringify(e);
+    if (w) r.wb = JSON.stringify(w.compact(list));
     return r;
   }
   /* ¿Es igual al estado inicial? (así un dispositivo nuevo no pisa datos reales de la nube) */
@@ -46,11 +53,13 @@
     if (key === 'profile') S.profile = parsed;
     else if (key === 'plan') S.plan = parsed;
     else if (key.charAt(0) === 'e') { const i = S.exercises.findIndex(e => e.id === parsed.id); if (i >= 0) S.exercises[i] = parsed; else S.exercises.push(parsed); }
+    else if (isWb(key)) { if (!Array.isArray(S.wellness)) S.wellness = []; const i = S.wellness.findIndex(e => e.id === parsed.id); if (i >= 0) S.wellness[i] = parsed; else S.wellness.push(parsed); }
     else { const i = S.sessions.findIndex(s => s.id === parsed.id); if (i >= 0) S.sessions[i] = parsed; else S.sessions.push(parsed); }
   }
   function removeRecord(S, key) {
     if (key.charAt(0) === 'e') S.exercises = S.exercises.filter(e => 'e_' + e.id !== key);
     else if (key.charAt(0) === 's') S.sessions = S.sessions.filter(s => 's_' + s.id !== key);
+    else if (isWb(key) && Array.isArray(S.wellness)) S.wellness = S.wellness.filter(e => 'w_' + e.id !== key);
   }
   /* ¿Se puede aplicar este contenido remoto? (los datos de la nube no son de confianza) */
   function validRecord(key, o) {
@@ -58,6 +67,7 @@
     if (key === 'profile') return true;
     if (key === 'plan') return Array.isArray(o.days);
     if (key.charAt(0) === 'e') return typeof o.id === 'string' && 'e_' + o.id === key && typeof o.name === 'string';
+    if (isWb(key)) { const w = W(); return !!w && w.valid(o) && 'w_' + o.id === key; }
     return typeof o.id === 'string' && 's_' + o.id === key && Array.isArray(o.items);
   }
 
@@ -161,7 +171,7 @@
         if (d.at > maxAt) maxAt = d.at;
         const key = d.id, r = m.rec[key], lu = r ? r.u : -1;
         if (typeof d.u !== 'number' || d.u <= lu) continue; // lo local es igual o más reciente
-        if (typeof d.t !== 'string' || typeof key !== 'string' || !/^(profile|plan|e_.+|s_.+)$/.test(key)) continue;
+        if (typeof d.t !== 'string' || typeof key !== 'string' || !/^(profile|plan|e_.+|s_.+|w_.+)$/.test(key)) continue;
         if (d.del) { if (key !== 'profile' && key !== 'plan') apply.push({ key: key, u: d.u, del: true }); continue; }
         let o; try { o = JSON.parse(d.d); } catch (e) { continue; }
         if (!validRecord(key, o)) continue;

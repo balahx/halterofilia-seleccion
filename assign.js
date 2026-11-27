@@ -764,6 +764,8 @@
       planWeekPicker({ pid: pid, a: a, week: A.pick, planEl: 'asPlan', planAs: 'plan', weekEl: 'asWeek', weekAs: 'week', act: 'as-assign', label: change ? 'Cambiar a este plan' : a ? 'Mover' : 'Asignar' }) +
       (change ? '<small class="muted">Al cambiar de plan, su historial y sus marcas se conservan; las sesiones cumplidas y los ajustes de la semana anterior quedan con el plan anterior.</small>' : '');
     h += '</div>';
+    const WL = root.HalterWellness;   // 4.23.0: semáforo y última encuesta de bienestar
+    if (WL) { WL.ensure(H.remote(), [uid], rerender); h += WL.card(uid); }
     if (a) {
       const w = planOf(a.planId).weeks.find(x => x.id === a.weekId);
       if (w) {

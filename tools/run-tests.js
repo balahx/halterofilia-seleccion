@@ -3,7 +3,7 @@
    No incluye tests/rules-emulator.js (necesita el emulador de Firebase: corre en GitHub Actions) ni las capturas (shots-*). */
 const fs = require('fs'), path = require('path'), cp = require('child_process');
 const dir = path.join(__dirname, '..', 'tests'), filtro = process.argv[2] || '';
-const skip = new Set(['fake-remote.js', 'rules-emulator.js']);
+const skip = new Set(['fake-remote.js', 'rules-emulator.js', 'wb-auto.js']);
 const files = fs.readdirSync(dir).filter(f => f.endsWith('.js') && !skip.has(f) && !f.startsWith('shots-') && f.includes(filtro)).sort();
 const failed = []; const t0 = Date.now();
 for (const f of files) {
