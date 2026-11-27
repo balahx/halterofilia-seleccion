@@ -95,18 +95,26 @@ const WEEKS = {
   S = await st();
   ok(!S.sessions.length && S.wellness.length === 1 && S.wellness[0].disc === true, 'al descartar la sesión, la encuesta se conserva (marcada como descartada)');
 
-  console.log('3. Antes de CADA sesión (aunque sea el mismo día)');
-  await tab('semana'); await page.click('[data-act="as-start"][data-i="0"]'); await page.waitForSelector('#dlg[open] .wbq');
+  console.log('3. Una vez al día: las siguientes sesiones del día empiezan directo');
+  await tab('semana'); await page.click('[data-act="as-start"][data-i="0"]'); await page.waitForTimeout(500);
+  ok(!(await page.locator('#dlg[open] .wbq').count()) && await page.locator('.tick').count() > 0, 'ya respondió hoy: la sesión empieza sin encuesta');
+  S = await st();
+  ok(S.wellness.length === 1 && !S.wellness[0].disc, 'la encuesta del día deja de figurar como descartada (sí entrenó)');
+  await tickAll(); await page.click('[data-act="finish"]'); await page.waitForSelector('#dlg[open]'); await page.waitForTimeout(600); await page.keyboard.press('Escape');
+  await tab('semana'); await page.click('[data-act="as-start"][data-i="1"]'); await page.waitForTimeout(500);
+  ok(!(await page.locator('#dlg[open] .wbq').count()) && await page.locator('.tick').count() > 0, 'la segunda sesión del día tampoco la pide');
+  await page.click('[data-act="cancel-sess"]'); await page.waitForSelector('#cfm[open]'); await page.click('#cfmOk'); await page.waitForTimeout(300);
+  ok((await st()).wellness.length === 1, 'sigue habiendo una sola encuesta ese día');
+  // Al día siguiente: se simula moviendo la encuesta y la sesión de hoy a ayer
+  await page.evaluate(() => HalterApp.commit(S => { const y = new Date(Date.now() - 86400000), d = y.getFullYear() + '-' + String(y.getMonth() + 1).padStart(2, '0') + '-' + String(y.getDate()).padStart(2, '0'); S.wellness.forEach(w => { w.date = d; w.at -= 86400000; }); S.sessions.forEach(s => { s.date = d; s.startedAt -= 86400000; s.endedAt -= 86400000; }); }));
+  await tab('semana'); await page.click('[data-act="as-start"][data-i="1"]'); await page.waitForSelector('#dlg[open] .wbq', { timeout: 4000 }).catch(() => {});
+  ok(await page.locator('#dlg[open] .wbq').count() === 5, 'al día siguiente la primera sesión vuelve a pedirla');
   ok(!(await page.locator('#dlg [data-f="wbok"]').count()), 'ya no vuelve a pedir el aviso');
   for (const k of ['f', 's', 'd', 'e', 'a']) await pick(k, 5);
   await page.click('#dlg [data-act="wb-go"]'); await page.waitForSelector('.tick');
   await tickAll(); await page.click('[data-act="finish"]'); await page.waitForSelector('#dlg[open]'); await page.waitForTimeout(600); await page.keyboard.press('Escape');
-  await tab('semana'); await page.click('[data-act="as-start"][data-i="1"]');
-  await page.waitForSelector('#dlg[open] .wbq', { timeout: 4000 }).catch(() => {});
-  ok(await page.locator('#dlg[open] .wbq').count() === 5, 'la segunda sesión del día vuelve a pedir la encuesta');
-  await page.keyboard.press('Escape'); await page.waitForTimeout(200);
   S = await st();
-  ok(S.wellness.length === 2 && S.wellness[1].sid === S.sessions.find(x => x.endedAt).id, 'dos encuestas: una por sesión');
+  ok(S.wellness.length === 2 && S.wellness[1].sid === S.sessions.filter(x => x.endedAt).pop().id, 'dos encuestas: una por día');
   await page.evaluate(() => HalterApp.commit(() => {})); await synced(); await page.waitForTimeout(3500); await synced();
   const d = await docs(), wk = Object.keys(d).filter(k => k.startsWith('users/' + auid + '/records/w_'));
   ok(wk.length === 2 && wk.every(k => d[k].t === 'session' && typeof d[k].d === 'string'), 'en la nube: un registro w_<id> por encuesta (t = session, las reglas actuales)');
@@ -131,12 +139,12 @@ const WEEKS = {
   await page.click('[data-act="as-open"]'); await page.waitForSelector('.wbbig');
   v = await txt('#view');
   ok(/25\/25 · verde/.test(v) && /5\s*Fatiga/.test(v) && /5\s*Ánimo/.test(v) && /Referencia general/.test(v), 'la ficha muestra cada ítem, el total y la regla usada');
-  ok(/Últimas encuestas/.test(v) && /descartada/.test(v) && /19\/25/.test(v), 'y las últimas encuestas, incluida la de la sesión descartada');
+  ok(/Últimas encuestas/.test(v) && /ayer/.test(v) && /19\/25/.test(v), 'y las últimas encuestas (la de ayer, 19/25)');
   await shot('03-ficha');
   await page.click('[data-act="rp-toggle"]'); await page.waitForSelector('.rp-body', { timeout: 8000 });
   await page.waitForTimeout(400); v = await txt('#rpCard');
   ok(/Bienestar antes de entrenar: 25\/25/.test(v) && /Fatiga 5 · Sueño 5/.test(v), 'el informe muestra la encuesta de la sesión registrada');
-  ok(/Encuestas sin sesión registrada/.test(v) && /19\/25/.test(v) && /Dormí poco por una prueba/.test(v), 'y la de la sesión descartada, con su observación');
+  ok(/19\/25/.test(v) && /Dormí poco por una prueba/.test(v), 'y la del día anterior, con su observación');
   ok(/Tendencia de 8 semanas/.test(v) && /22/.test(v), 'promedio y tendencia semanal junto al tonelaje');
   const copied = await page.evaluate(() => { const r = HalterReport.state.recs; return r && r.wellness ? r.wellness.length : -1; });
   ok(copied === 2, 'el informe leyó las dos encuestas del atleta');

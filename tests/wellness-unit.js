@@ -72,7 +72,11 @@ const wellness = [
   E(-13, [5, 5, 5, 5, 5], { sid: 'r9' })
 ];
 const wr = R.weekReport({ athlete: 'Ana', week, planId: 'p1', stage: '', names: {}, exNames: {}, sessions, wellness, adj: {}, lang: 'es', done: {} });
-ok(wr.sessions[0].wb && wr.sessions[0].wb.f === 4 && !wr.sessions[1].wb, 'cada sesión registrada trae su encuesta');
+ok(wr.sessions[0].wb && wr.sessions[0].wb.f === 4 && !wr.sessions[1].wb, 'la sesión registrada trae la encuesta de su día');
+const twice = sessions.concat([{ id: 'r1', date: '2026-11-02', name: 'Tarde', startedAt: T0 + 5 * 3600000, endedAt: T0 + 6 * 3600000, items: [], plan: { planId: 'p1', weekId: 'e1_1', idx: 1 } }]);
+const by = R.wbBySid({ sessions: twice, wellness });
+ok(by.r0 && !by.r1, 'una encuesta por día: va con la primera sesión del día, la segunda no la repite');
+ok(R.wbOrphans({ sessions: twice, wellness }, '2026-11-01', '2026-11-08').length === 1, 'sin sesión registrada solo quedan los días sin ninguna sesión');
 ok(wr.wb.orphans.length === 1 && wr.wb.orphans[0].disc, 'la encuesta de la sesión descartada aparece aparte');
 ok(wr.wb.stats.n === 2 && wr.wb.stats.avg === 16.5, 'promedio de la semana (incluye la descartada): 16,5');
 ok(wr.wb.trend.length === 8 && wr.wb.trend[7].from === '2026-11-02' && wr.wb.trend[7].ton === 420 && wr.wb.trend[5].n === 1 && wr.wb.trend[5].ton === 100, 'tendencia de 8 semanas con bienestar, tonelaje y sesiones');

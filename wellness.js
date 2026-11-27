@@ -1,7 +1,7 @@
 /* Halterofilia · Selección — encuesta de bienestar antes de entrenar (4.23.0).
    Cuestionario de McLean et al. (2010, IJSPP): fatiga, calidad del sueño, dolor muscular general, estrés y ánimo, de 5 (mejor)
-   a 1 (peor); total de 5 a 25. Es obligatoria antes de CADA sesión (decisión de Felipe, 27-nov-2026): sin responderla no se
-   inicia la sesión. El atleta ve su total sin colores ni comparación; el entrenador ve cada ítem, el total, las observaciones
+   a 1 (peor); total de 5 a 25. Es obligatoria UNA VEZ AL DÍA, antes de la primera sesión (decisión de Felipe, 27-nov-2026,
+   ajustada en 4.23.1): sin responderla no se inicia la primera sesión del día; las siguientes de ese día empiezan directo. El atleta ve su total sin colores ni comparación; el entrenador ve cada ítem, el total, las observaciones
    y un semáforo.
 
    Datos (sync.js): cada encuesta es un registro users/{uid}/records/w_<id> con
@@ -111,7 +111,7 @@
   /* La encuesta (hoja de app.js). st = { ans: {f,s,…}, obs, consent, needConsent } */
   function sheetHTML(st) {
     const ans = st.ans || {};
-    let h = '<p class="muted">Responde según cómo llegas hoy. Es obligatoria para empezar la sesión y la ve tu entrenador.</p>';
+    let h = '<p class="muted">Responde según cómo llegas hoy. Es obligatoria una vez al día, antes de tu primera sesión, y la ve tu entrenador.</p>';
     if (st.needConsent) {
       h += '<div class="note wb-consent"><p><b>Antes de la primera encuesta</b></p><p class="muted small">Fatiga, sueño, dolor, estrés y ánimo son datos de salud. Se guardan en tu dispositivo y en la nube del equipo, y solo los ven tú y tu entrenador, para ajustar tu entrenamiento. Los detalles están en el aviso de privacidad (Ajustes).</p>' +
         `<label class="opt"><input type="checkbox" data-f="wbok"${st.consent ? ' checked' : ''}><span><b>Entiendo y acepto</b></span></label></div>`;

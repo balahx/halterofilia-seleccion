@@ -786,9 +786,16 @@ function recalcPct(exId) {
   if (!s) return;
   s.items.forEach(it => { if (it.exId === exId) it.sets.forEach(x => { if (e.max > 0 && x.kg > 0) x.pct = Math.round(x.kg / e.max * 1000) / 10; }); });
 }
-/* 4.23.0: encuesta de bienestar obligatoria antes de CADA sesión. `go` inicia la sesión y devuelve la sesión creada (o null). */
+/* 4.23.0: encuesta de bienestar obligatoria; 4.23.1: una vez al día, antes de la primera sesión (si ya la respondió hoy, la sesión
+   empieza directo). `go` inicia la sesión y devuelve la sesión creada (o null). */
+function wellnessToday() { const d = ymd(new Date()); return (S.wellness || []).some(x => x && x.date === d); }
 function askWellness(go) {
   if (!window.HalterWellness) { go(); return; }   // sin el módulo (no debería pasar): no se bloquea el entrenamiento
+  if (wellnessToday()) {   // ya respondió hoy: la sesión empieza directo; si la de hoy había quedado «descartada», ya entrenó
+    const s = go(), d = ymd(new Date()), w = s && (S.wellness || []).find(x => x && x.date === d && x.disc);
+    if (w) { delete w.disc; save(true); }
+    return;
+  }
   openSheet('wb', { ans: {}, obs: '', consent: false, needConsent: !S.profile.wbConsent, go: go });
 }
 function wellnessGo() {
@@ -800,6 +807,7 @@ function wellnessGo() {
   if (!s) return;
   if (consent) S.profile.wbConsent = ymd(new Date());
   if (!Array.isArray(S.wellness)) S.wellness = [];
+  if (wellnessToday()) { save(true); return; }   // llegó la de hoy desde otro dispositivo mientras respondía
   S.wellness.push(W.pure.make(ans, obs, uid(), Date.now(), s.date || ymd(new Date()), s.id));
   save(true);
 }

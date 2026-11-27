@@ -127,12 +127,19 @@
   /* ---------- Bienestar antes de entrenar (4.23.0) ---------- */
   const shiftYmd = (ymd, n) => { const [y, m, d] = ymd.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d, 12) + n * 86400000).toISOString().slice(0, 10); };
   const wbList = a => { const W = WP(); return W ? (a.wellness || []).filter(W.valid).slice().sort((x, y) => x.at - y.at) : []; };
-  /* Encuesta de cada sesión registrada (por el id de la sesión) */
-  function wbBySid(a) { const m = {}; wbList(a).forEach(e => { if (e.sid) m[e.sid] = e; }); return m; }
-  /* Encuestas de un rango de fechas cuya sesión no quedó registrada (descartada o borrada) */
+  /* 4.23.1: una encuesta por día. Va con la primera sesión registrada de ese día (las demás de ese día no la repiten).
+     Devuelve { id de la sesión: encuesta } */
+  function wbBySid(a) {
+    const day = {}, first = {}, m = {};
+    wbList(a).forEach(e => { if (!day[e.date]) day[e.date] = e; });
+    (a.sessions || []).filter(x => x.endedAt && x.date).forEach(x => { const f = first[x.date]; if (!f || (x.startedAt || 0) < (f.startedAt || 0)) first[x.date] = x; });
+    Object.keys(first).forEach(d => { if (day[d]) m[first[d].id] = day[d]; });
+    return m;
+  }
+  /* Encuestas de un rango de fechas sin ninguna sesión registrada ese día (se descartó o se borró) */
   function wbOrphans(a, from, to) {
-    const ended = {}; (a.sessions || []).forEach(x => { if (x.endedAt) ended[x.id] = 1; });
-    return wbList(a).filter(e => e.date >= from && e.date <= to && !(e.sid && ended[e.sid]));
+    const days = {}; (a.sessions || []).forEach(x => { if (x.endedAt && x.date) days[x.date] = 1; });
+    return wbList(a).filter(e => e.date >= from && e.date <= to && !days[e.date]);
   }
   const sesTon = rec => (rec.items || []).reduce((t, i) => t + doneSummary(i.sets).ton, 0);
   /* Tendencia: las 8 semanas (lunes a domingo) que terminan en la semana de `anchor`, con bienestar medio y la carga */
@@ -367,7 +374,7 @@
   function wbHTML(r) {
     const wb = r.wb, W = WP(); if (!wb || !W) return '';
     let h = '';
-    if (wb.orphans && wb.orphans.length) h += '<h3>Encuestas sin sesión registrada</h3><p class="muted">Sesiones descartadas o borradas: la encuesta se conserva.</p><ul class="plain">' + wb.orphans.map(e => `<li><b>${esc(dateEs(e.date))}: ${W.total(e)}/25</b><small>${esc(W.itemsText(e))}</small>${e.obs ? `<small class="inote-h">“${esc(e.obs)}”</small>` : ''}</li>`).join('') + '</ul>';
+    if (wb.orphans && wb.orphans.length) h += '<h3>Encuestas sin sesión registrada</h3><p class="muted">Días en que la sesión se descartó o se borró: la encuesta se conserva.</p><ul class="plain">' + wb.orphans.map(e => `<li><b>${esc(dateEs(e.date))}: ${W.total(e)}/25</b><small>${esc(W.itemsText(e))}</small>${e.obs ? `<small class="inote-h">“${esc(e.obs)}”</small>` : ''}</li>`).join('') + '</ul>';
     if (r.kind !== 'week') return h;
     const st = wb.stats;
     h += '<h3>Bienestar antes de entrenar</h3>' + (r.wbDated ? '' : '<p class="muted">Sin sesiones del plan registradas esa semana: se muestra la semana calendario actual.</p>');
