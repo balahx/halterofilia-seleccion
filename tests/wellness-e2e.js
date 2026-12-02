@@ -57,6 +57,7 @@ const WEEKS = {
   await page.click('[data-act="as-open"]'); await page.waitForSelector('#asWeek'); await page.click('[data-act="as-assign"]'); await page.waitForTimeout(500);
   await page.click('[data-act="as-back"]'); await logout();
 
+  const ftab = async t => { const b = page.locator('[data-act="as-tab"][data-t="' + t + '"]'); await b.first().waitFor({ timeout: 8000 }); await b.first().click(); await page.waitForTimeout(300); };   // 4.26.0: ficha en pestañas
   console.log('1. Sin responder la encuesta no empieza la sesión');
   await login('ana@correo.cl'); await tab('semana'); await page.waitForSelector('[data-act="as-start"]');
   await page.evaluate(() => HalterApp.commit(S => { S.exercises.find(e => e.id === 'snatch').max = 100; }));
@@ -136,12 +137,12 @@ const WEEKS = {
   ok(/Bienestar 25\/25 · hoy/.test(v), 'en «Equipo» se ve el bienestar de la última encuesta: ' + (v.match(/Bienestar[^\n]*/) || [''])[0]);
   ok(await page.locator('.wbl .wbdot.green').count() === 1 && /Semáforo verde/.test(await page.locator('.wbl').first().innerText()), 'con el semáforo (verde) también en texto para lectores de pantalla');
   await shot('02-equipo');
-  await page.click('[data-act="as-open"]'); await page.waitForSelector('.wbbig');
+  await page.click('[data-act="as-open"]'); await ftab('bien'); await page.waitForSelector('.wbbig');
   v = await txt('#view');
   ok(/25\/25 · verde/.test(v) && /5\s*Fatiga/.test(v) && /5\s*Ánimo/.test(v) && /Referencia general/.test(v), 'la ficha muestra cada ítem, el total y la regla usada');
   ok(/Últimas encuestas/.test(v) && /ayer/.test(v) && /19\/25/.test(v), 'y las últimas encuestas (la de ayer, 19/25)');
   await shot('03-ficha');
-  await page.click('[data-act="rp-toggle"]'); await page.waitForSelector('.rp-body', { timeout: 8000 });
+  await ftab('inf'); await page.waitForSelector('.rp-body', { timeout: 8000 });
   await page.waitForTimeout(400); v = await txt('#rpCard');
   ok(/Bienestar antes de entrenar: 25\/25/.test(v) && /Fatiga 5 · Sueño 5/.test(v), 'el informe muestra la encuesta de la sesión registrada');
   ok(/19\/25/.test(v) && /Dormí poco por una prueba/.test(v), 'y la del día anterior, con su observación');

@@ -37,6 +37,7 @@ const WEEKS = {
   const tickAll = async () => { const r = page.locator('[data-f="reps"]'); for (let i = 0; i < await r.count(); i++) { if (!(await r.nth(i).inputValue())) await r.nth(i).fill(await r.nth(i).getAttribute('placeholder')); } for (const t of await page.locator('.tick').all()) await t.click(); };
   const remoteTry = (fn) => page.evaluate(async src => { try { await (new Function('r', 'return (async()=>{' + src + '})()'))(window.HALTER_REMOTE_FACTORY()); return 'ok'; } catch (e) { return e.code || String(e.message); } }, fn);
 
+  const ftab = async t => { const b = page.locator('[data-act="as-tab"][data-t="' + t + '"]'); await b.first().waitFor({ timeout: 8000 }); await b.first().click(); await page.waitForTimeout(300); };   // 4.26.0: ficha en pestañas
   console.log('0. Preparación: entrenador, atleta y un plan publicado');
   await page.goto(URL); await page.waitForSelector('#gForm');
   await signup('Cristian Mateluna', 'cristian@correo.cl');
@@ -159,7 +160,7 @@ const WEEKS = {
 
   console.log('6. El entrenador ve lo cumplido');
   await login('cristian@correo.cl'); await tab('equipo');
-  await page.click('[data-act="as-open"]'); await page.waitForSelector('#asWeek');
+  await page.click('[data-act="as-open"]'); await ftab('plan'); await page.waitForSelector('#asWeek');
   ok(/Semana 2/.test(await txt('#view')), 'el detalle muestra la semana 2 de Ana');
   await page.selectOption('#asWeek', 'e1_1'); await page.click('[data-act="as-assign"]'); await page.waitForTimeout(600);
   ok(/Cumplida el/.test(await txt('#view')), 'al ver la semana 1 aparecen las sesiones cumplidas con su fecha');
@@ -231,7 +232,7 @@ const WEEKS = {
   await page.waitForTimeout(400); await tab('semana'); await page.waitForTimeout(500);
   ok(/Overhead Squat[\s\S]*70 %[^|]*→ 84 kg/.test(await txt('#view')), 'sentadilla sobre la cabeza 70 % sin máximo propio = 70 % de 120 kg (120 % del arranque de 100) = 84 kg');
   await logout(); await login('cristian@correo.cl'); await tab('equipo');
-  await page.click('[data-act="as-open"]'); await page.waitForSelector('#asWeek'); await page.waitForTimeout(500);
+  await page.click('[data-act="as-open"]'); await ftab('plan'); await page.waitForSelector('#asWeek'); await page.waitForTimeout(500);
   const fin = page.locator('[data-key="f_overhead-squat"]');
   ok((await fin.count()) === 1 && (await fin.getAttribute('placeholder')) === '120', 'el entrenador ve el factor del derivado, con 120 % por defecto');
   await fin.fill('130'); await page.click('[data-act="as-adj-save"]'); await page.waitForTimeout(500);
@@ -252,9 +253,9 @@ const WEEKS = {
     __fake.admin('users/' + u + '/records/s_inf1', { t: 'session', d: JSON.stringify(sess), u: Date.now(), at: Date.now() });
   }, auid);
   await logout(); await login('cristian@correo.cl'); await tab('equipo');
-  await page.click('[data-act="as-open"]'); await page.waitForSelector('#asWeek'); await page.waitForTimeout(400);
-  ok(/Ver informe/.test(await txt('#rpCard')), 'la ficha del atleta ofrece «Ver informe»');
-  await page.click('[data-act="rp-toggle"]'); await page.waitForTimeout(900);
+  await page.click('[data-act="as-open"]'); await page.waitForSelector('.ftabs'); await page.waitForTimeout(400);
+  ok(/Ver informe/.test(await txt('#view')), 'el resumen de la ficha ofrece «Ver informe»');
+  await ftab('inf'); await page.waitForTimeout(900);
   const rp = await txt('#rpCard');
   ok(/Semana 1/.test(rp) && /2 \/ 3/.test(rp), 'informe de la semana asignada: 2 de las 3 sesiones registradas (lunes y miércoles; el jueves falta)');
   ok(/Snatch/.test(rp) && /3 de 3 hechas/.test(rp) && /Completo/.test(rp), 'arranque: 3 de 3 series, completo');
@@ -284,7 +285,7 @@ const WEEKS = {
   await page.click('[data-act="rp-print"]'); await page.waitForTimeout(200);
   ok(await page.evaluate(() => window.__printed), 'imprimir marca la vista para que solo salga el informe');
   await page.emulateMedia({ media: 'print' });
-  const vis = await page.evaluate(() => ({ nav: getComputedStyle(document.querySelector('#nav')).display, card: getComputedStyle(document.querySelector('#rpCard')).display, others: [...document.querySelectorAll('#view > :not(#rpCard)')].every(e => getComputedStyle(e).display === 'none') }));
+  const vis = await page.evaluate(() => ({ nav: getComputedStyle(document.querySelector('#nav')).display, card: getComputedStyle(document.querySelector('#rpCard')).display, others: [...document.querySelectorAll('.ath-fi > :not(.ftab-body), .ftab-body > :not(#rpCard)')].every(e => getComputedStyle(e).display === 'none') }));
   ok(vis.nav === 'none' && vis.card !== 'none' && vis.others, 'en la impresión se ocultan el menú y lo demás; queda el informe');
   await page.emulateMedia({ media: 'screen' });
   await page.evaluate(() => document.body.classList.remove('rp-print'));

@@ -276,7 +276,7 @@
       const b = document.querySelector('[data-act="as-adj-save"]'); if (b) b.disabled = !adjDirty() || !!A.busy;   // el botón se habilita al escribir
     });
   }
-  function reset() { if (root.HalterReport) root.HalterReport.reset(); weekKey = ''; unwatch(unsub); unwatch(weekUnsub); unwatch(meUnsub); unwatch(selUnsub); unwatch(adjUnsub); Object.keys(planFeeds).forEach(id => { unwatch(planFeeds[id]); delete planFeeds[id]; }); Object.keys(repairing).forEach(id => { delete repairing[id]; }); lastNewest = null; fast.parts = {}; fast.cat = null; fast.catPlan = null; A.uid = null; A.role = null; A.plans = {}; A.planList = []; A.planListOk = false; A.planPick = ''; A.selfPlan = ''; A.names = {}; A.stages = []; A.asg = {}; A.sel = null; A.selDone = {}; A.selAdj = null; A.draft = null; A.pick = ''; A.selfPick = ''; A.ready = false; A.err = ''; A.busy = ''; A.me = { asg: undefined, week: null, adj: {}, done: {}, savedAt: 0, routines: [] }; A.routines = []; A.rt = null; A.rtDel = ''; }
+  function reset() { if (root.HalterReport) root.HalterReport.reset(); weekKey = ''; unwatch(unsub); unwatch(weekUnsub); unwatch(meUnsub); unwatch(selUnsub); unwatch(adjUnsub); Object.keys(planFeeds).forEach(id => { unwatch(planFeeds[id]); delete planFeeds[id]; }); Object.keys(repairing).forEach(id => { delete repairing[id]; }); lastNewest = null; fast.parts = {}; fast.cat = null; fast.catPlan = null; A.uid = null; A.role = null; A.ftab = ''; A.plans = {}; A.planList = []; A.planListOk = false; A.planPick = ''; A.selfPlan = ''; A.names = {}; A.stages = []; A.asg = {}; A.sel = null; A.selDone = {}; A.selAdj = null; A.draft = null; A.pick = ''; A.selfPick = ''; A.ready = false; A.err = ''; A.busy = ''; A.me = { asg: undefined, week: null, adj: {}, done: {}, savedAt: 0, routines: [] }; A.routines = []; A.rt = null; A.rtDel = ''; }
 
   /* Una sola vez por sesión del entrenador: las semanas asignadas con corte del viernes pasan al domingo 23:59 */
   let cutsChecked = false;
@@ -732,7 +732,7 @@
   const asgLine = (uid) => { const a = A.asg[uid]; if (!a) return 'Sin semana asignada'; const pn = planName(a.planId); return (pn ? pn + ' · ' : '') + 'Semana ' + a.week + (stageName(a.stageId, a.planId) ? ' · ' + stageName(a.stageId, a.planId) : '') + (isStale(uid) ? ' · ya no existe en el plan' : ''); };
   function select(uid) {
     if (root.HalterReport) root.HalterReport.reset();
-    unwatch(selUnsub); unwatch(adjUnsub); A.sel = uid; A.rtPrev = ''; A.selDone = {}; A.selDoneKey = ''; A.selAdj = null; A.draft = null; A.pick = ''; A.planPick = ''; A.selAdjKey = '';
+    unwatch(selUnsub); unwatch(adjUnsub); A.sel = uid; A.ftab = ''; A.rtPrev = ''; A.selDone = {}; A.selDoneKey = ''; A.selAdj = null; A.draft = null; A.pick = ''; A.planPick = ''; A.selAdjKey = '';
     if (!uid) { rerender(); return; }
     watchAdj(); watchDone(); rerender();
   }
@@ -784,34 +784,59 @@
       (frows ? '<h3>Derivados · factor sobre el ejercicio principal</h3><p class="muted">Un derivado usa su máximo propio; si el atleta no lo tiene, su máximo × este factor (p. ej. sentadilla sobre la cabeza = 120 % del arranque). Deja vacío para el valor por defecto.</p>' + frows : '') +
       `<div class="stack"><button class="btn" data-act="as-adj-save"${dirty && !A.busy ? '' : ' disabled'}>Guardar ajustes</button><button class="btn ghost" data-act="as-adj-clear"${Object.keys(A.selAdj || {}).length ? '' : ' disabled'}>Quitar todos</button></div>`;
   }
+  /* 4.26.0: ficha del atleta en pestañas. Sin semana asignada abre en «Plan» (para asignarla); si no, en «Resumen». */
+  const FTABS = [['res', 'Resumen'], ['inf', 'Informe'], ['bien', 'Bienestar'], ['rend', 'Rendimiento'], ['plan', 'Plan']];
+  function weekCardHTML(uid, a) {
+    if (!a) return '';
+    const w = planOf(a.planId).weeks.find(x => x.id === a.weekId);
+    if (!w) return '';
+    /* Cumplida: con la marca de la nube (completions) o, si aún no llega, con la sesión registrada (la lee el panel del equipo) */
+    const TM = root.HalterTeam, td = TM ? TM.data(uid) : null, rec = td && td.st ? td.st.weekIdx : [];
+    const isDone = i => !!A.selDone[a.planId + '_' + a.weekId + '_' + i] || rec.indexOf(i) >= 0;
+    const ses = w.sessions || [], n = ses.filter((s, i) => isDone(i)).length;
+    return `<div class="card sec"><div class="sec-h"><span class="eyebrow">Sesiones de esta semana</span><span class="badge${n && n >= ses.length ? ' ok' : ''}">${n} de ${ses.length}</span></div><ul class="plain">` + ses.map((s, i) => {
+      const at = A.selDone[a.planId + '_' + a.weekId + '_' + i];
+      return `<li><b>${esc(dayLabel(s.day))}${s.name && s.name !== dayLabel(s.day) ? ' · ' + esc(s.name) : ''}</b><small${isDone(i) ? ' class="ok-t"' : ''}>${at ? 'Cumplida el ' + esc(new Date(at).toLocaleString('es-CL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : isDone(i) ? 'Cumplida' : 'Pendiente'}</small></li>`;
+    }).join('') + '</ul></div>';
+  }
   function detailHTML() {
     if (A.rt) return rtEditorHTML();
     if (A.rtPrev) { const h = rtPreviewHTML(A.rtPrev); if (h) return h; A.rtPrev = ''; }
-    const uid = A.sel, a = A.asg[uid];
-    let h = `<p><button class="lnk" data-act="as-back">← Equipo</button></p><h1>${esc(memberName(uid))}</h1>`;
+    const uid = A.sel, a = A.asg[uid], WL = root.HalterWellness, TM = root.HalterTeam;
+    if (!A.ftab) A.ftab = a ? 'res' : 'plan';
+    if (!TM && A.ftab === 'res') A.ftab = 'plan';
+    if (WL) WL.ensure(H.remote(), [uid], rerender);
+    let h = `<div class="ath-fi"><p><button class="lnk" data-act="as-back">← Equipo</button></p><h1>${esc(memberName(uid))}</h1>`;
+    h += `<p class="ath-sub"><span class="${isStale(uid) ? 'warn-t2' : ''}">${esc(asgLine(uid))}</span>${WL ? WL.chip(uid) : ''}</p>`;
+    h += '<div class="ftabs" role="tablist" aria-label="Secciones de la ficha">' + FTABS.filter(t => TM || (t[0] !== 'res' && t[0] !== 'rend')).map(t => `<button role="tab" data-act="as-tab" data-t="${t[0]}" aria-selected="${A.ftab === t[0]}"${A.ftab === t[0] ? ' class="on"' : ''}>${t[1]}</button>`).join('') + '</div>';
     if (A.err) h += window.HalterApp.errorBox(A.err, { retry: 'sync-now' });
-    h += `<div class="card sec"><span class="eyebrow">Semana asignada</span><p class="lead">${esc(asgLine(uid))}</p>` +
-      (a ? `<small class="muted">Cambia de semana desde el ${esc(fmtCut(a.weekEndsAt))}</small>` : '');
-    const pid = pickedPlan(A.planPick, a), change = a && pid && pid !== a.planId;
-    h += `<h3>${a ? 'Mover de semana o cambiar de plan' : 'Asignar plan y semana'}</h3>` +
-      planWeekPicker({ pid: pid, a: a, week: A.pick, planEl: 'asPlan', planAs: 'plan', weekEl: 'asWeek', weekAs: 'week', act: 'as-assign', label: change ? 'Cambiar a este plan' : a ? 'Mover' : 'Asignar' }) +
-      (change ? '<small class="muted">Al cambiar de plan, su historial y sus marcas se conservan; las sesiones cumplidas y los ajustes de la semana anterior quedan con el plan anterior.</small>' : '');
-    h += '</div>';
-    const WL = root.HalterWellness;   // 4.23.0: semáforo y última encuesta de bienestar
-    if (WL) { WL.ensure(H.remote(), [uid], rerender); h += WL.card(uid); }
-    if (a) {
-      const w = planOf(a.planId).weeks.find(x => x.id === a.weekId);
-      if (w) {
-        h += '<div class="card sec"><span class="eyebrow">Sesiones de esta semana</span><ul class="plain">' + (w.sessions || []).map((s, i) => {
-          const at = A.selDone[a.planId + '_' + a.weekId + '_' + i];
-          return `<li><b>${esc(dayLabel(s.day))}${s.name && s.name !== dayLabel(s.day) ? ' · ' + esc(s.name) : ''}</b><small>${at ? 'Cumplida el ' + esc(new Date(at).toLocaleString('es-CL', { weekday: 'short', day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })) : 'Pendiente'}</small></li>`;
-        }).join('') + '</ul></div>';
-      }
-      h += `<div class="card sec"><span class="eyebrow">Ajustes para este atleta</span>${adjustHTML(a)}</div>`;
+    h += '<div class="ftab-body" role="tabpanel">';
+    if (A.ftab === 'res') h += TM.summaryHTML(uid, { weekHTML: weekCardHTML(uid, a) || (a ? '' : '<div class="note warn">Sin semana asignada. <button class="lnk" data-act="as-tab" data-t="plan">Asignar en «Plan»</button></div>') });
+    else if (A.ftab === 'inf') {
+      if (root.HalterReport && a && planOf(a.planId).weeks.length) h += root.HalterReport.html(reportCtx());
+      else h += '<div class="card sec"><span class="eyebrow">Informe del atleta</span><p class="muted">' + (a ? 'Cargando el plan…' : 'Asígnale una semana en «Plan» para ver el informe de lo planificado frente a lo registrado.') + '</p></div>';
     }
-    h += rtListHTML(uid);
-    if (root.HalterReport && a && planOf(a.planId).weeks.length) h += root.HalterReport.html(reportCtx());
-    return h;
+    else if (A.ftab === 'bien') h += WL ? WL.card(uid) : '';
+    else if (A.ftab === 'rend') h += TM.perfHTML(uid);
+    else {
+      h += `<div class="card sec"><span class="eyebrow">Semana asignada</span><p class="lead">${esc(asgLine(uid))}</p>` +
+        (a ? `<small class="muted">Cambia de semana desde el ${esc(fmtCut(a.weekEndsAt))}</small>` : '');
+      const pid = pickedPlan(A.planPick, a), change = a && pid && pid !== a.planId;
+      h += `<h3>${a ? 'Mover de semana o cambiar de plan' : 'Asignar plan y semana'}</h3>` +
+        planWeekPicker({ pid: pid, a: a, week: A.pick, planEl: 'asPlan', planAs: 'plan', weekEl: 'asWeek', weekAs: 'week', act: 'as-assign', label: change ? 'Cambiar a este plan' : a ? 'Mover' : 'Asignar' }) +
+        (change ? '<small class="muted">Al cambiar de plan, su historial y sus marcas se conservan; las sesiones cumplidas y los ajustes de la semana anterior quedan con el plan anterior.</small>' : '');
+      h += '</div>';
+      if (a) { h += weekCardHTML(uid, a); h += `<div class="card sec"><span class="eyebrow">Ajustes para este atleta</span>${adjustHTML(a)}</div>`; }
+      h += rtListHTML(uid);
+      h += `<div class="card sec"><span class="eyebrow">Acceso</span><p class="muted">Quitar el acceso no borra sus datos: solo le impide volver a entrar y deja de aparecer en el equipo.</p><div class="row-end"><button class="btn ghost sm danger" data-act="eq-remove" data-uid="${esc(uid)}">Quitar acceso</button></div></div>`;
+    }
+    return h + '</div></div>';
+  }
+  /* Semana asignada y cuántas sesiones tiene (para el panel del equipo) */
+  function weekOf(uid) {
+    const a = A.asg[uid]; if (!a) return null;
+    const w = planOf(a.planId).weeks.find(x => x.id === a.weekId);
+    return { a: a, n: w ? (w.sessions || []).length : 0 };
   }
 
   /* ---------- Rutinas especiales (el entrenador las arma con el mismo editor de la app; los kilos los calcula cada atleta) ---------- */
@@ -918,6 +943,14 @@
     switch (act) {
       case 'as-open': select(el.dataset.uid); return true;
       case 'as-back': select(null); return true;
+      case 'as-tab': {
+        const t = el && el.dataset ? el.dataset.t : ''; if (!FTABS.some(x => x[0] === t)) return true;
+        A.ftab = t;
+        const RP = root.HalterReport, a = A.asg[A.sel];
+        if (t === 'inf' && RP && a && planOf(a.planId).weeks.length && !(RP.state.open && RP.state.uid === A.sel)) RP.onAct('rp-toggle', el, reportCtx());   // al abrir la pestaña se arma el informe
+        if (root.document) { const v = root.document.getElementById('view'); if (v && v.getBoundingClientRect().top < 0) root.scrollTo(0, 0); }
+        return true;
+      }
       case 'as-assign': assign(); return true;
       case 'as-start': startSession(+el.dataset.i); return true;
       case 'as-self': assignSelf(); return true;
@@ -947,6 +980,6 @@
       const n = (w.sessions || []).length; if (!n) return null;
       return { done: Object.keys(m.done || {}).filter(k => +k < n && m.done[k]).length, total: n };
     },
-    selected: () => A.sel, detail: detailHTML, planUsage: planUsage, MAX_PLANS: MAX_PLANS, summary: asgLine, isStale: isStale, stale: staleList, onAct: onAct, state: A, pure: pure
+    selected: () => A.sel, detail: detailHTML, weekOf: weekOf, planUsage: planUsage, MAX_PLANS: MAX_PLANS, summary: asgLine, isStale: isStale, stale: staleList, onAct: onAct, state: A, pure: pure
   };
 })(typeof window !== 'undefined' ? window : globalThis);

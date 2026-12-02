@@ -396,7 +396,7 @@
     if (!offline) LS.set(K_LAST, JSON.stringify({ uid: C.user.uid, email: C.user.email, role: role, name: C.name }));
     if (!changed) { if (!offline) startLive(); window.HalterApp.render(); return; }
     noticePrivacy();
-    C.appRunning = true; LS.del(K_NAME); initPlanUI(); initAssignUI(); initBackupUI(); initExportUI(); initCompareUI(); initCompUI();
+    C.appRunning = true; LS.del(K_NAME); initPlanUI(); initAssignUI(); initBackupUI(); initExportUI(); initTeamUI(); initCompareUI(); initCompUI();
     hideGate();
     const fresh = window.HalterApp.start({
       cloud: true, requireSex: role !== 'coach', sex: role !== 'coach' ? pendingSex() : null, storageKey: 'halterofilia.v1.' + C.user.uid, name: C.name,
@@ -456,8 +456,13 @@
     if (exportInit || !window.HalterExport) return; exportInit = true;
     window.HalterExport.init({ remote: () => C.remote, toast: toast, render: () => window.HalterApp.render(), err: dataErr, members: () => C.members, who: () => (C.user && C.user.email) || '' });
   }
+  let teamInit = false;
+  function initTeamUI() {   // 4.26.0: panel del equipo (indicadores por atleta y bienestar del equipo)
+    if (teamInit || !window.HalterTeam) return; teamInit = true;
+    window.HalterTeam.init({ remote: () => C.remote, toast: toast, render: () => window.HalterApp.render(), err: dataErr, members: () => C.members });
+  }
   function deactivate() {
-    stopSync(); if (window.HalterAssign) window.HalterAssign.reset(); if (window.HalterBackup) window.HalterBackup.reset(); if (window.HalterExport) window.HalterExport.reset(); if (window.HalterCompare) window.HalterCompare.reset(); if (window.HalterWellness) window.HalterWellness.reset(); if (window.HalterComp) window.HalterComp.reset(); window.HalterApp.stop(); C.appRunning = false; C.role = null; LS.del(K_LAST);
+    stopSync(); if (window.HalterTeam) window.HalterTeam.reset(); if (window.HalterAssign) window.HalterAssign.reset(); if (window.HalterBackup) window.HalterBackup.reset(); if (window.HalterExport) window.HalterExport.reset(); if (window.HalterCompare) window.HalterCompare.reset(); if (window.HalterWellness) window.HalterWellness.reset(); if (window.HalterComp) window.HalterComp.reset(); window.HalterApp.stop(); C.appRunning = false; C.role = null; LS.del(K_LAST);
   }
 
   /* Datos de la pantalla «Más» (el resto lo arma app.js) */
@@ -497,25 +502,20 @@
     const mem = C.members.slice().sort((a, b) => String(a.name).localeCompare(String(b.name), 'es'));
     const cf = (key, id, txt, ok) => `<button class="btn ${ok ? '' : 'ghost'} sm" data-act="${key}" data-uid="${esc(id)}">${C.confirm === key + id ? 'Confirmar' : txt}</button>`;
     if (window.HalterAssign && window.HalterAssign.selected()) return window.HalterAssign.detail();
-    let h = '<h1>Equipo</h1>';
-    if (C.err) h += window.HalterApp.errorBox(C.err, { retry: 'sync-now' });
-    h += `<div class="card sec"><span class="eyebrow">Solicitudes pendientes (${pend.length})</span>`;
-    h += pend.length ? pend.map(p => personRow(p, `<button class="btn sm" data-act="eq-approve" data-uid="${esc(p.id)}">Aprobar</button>` + cf('eq-reject', p.id, 'Rechazar'))).join('') : window.HalterApp.empty('check', 'Sin solicitudes pendientes', '');
-    h += '</div>';
-    const HA = window.HalterAssign;
-    const stale = HA ? HA.stale(mem.map(x => x.id)) : [];
-    if (stale.length) h += window.HalterApp.errorBox((stale.length === 1 ? 'Este atleta tiene' : 'Estos atletas tienen') + ' una semana asignada que ya no existe en el plan activo y no ven su semana: ' + stale.map(id => { const m = mem.find(x => x.id === id); return (m && m.name) || '(sin nombre)'; }).join(', ') + '. Asígnales una semana de nuevo con el botón «Semana».', { title: 'Semanas que ya no existen' });
-    h += `<div class="card sec"><span class="eyebrow">Atletas aprobados (${mem.length})</span>`;
-    const WL = window.HalterWellness;
+    const HA = window.HalterAssign, WL = window.HalterWellness;
     if (WL && mem.length) WL.ensure(C.remote, mem.map(x => x.id), () => window.HalterApp.render());   // semáforo de bienestar (4.23.0): 1 lectura por atleta, reutilizada 10 min
-    h += mem.length ? mem.map(p => `<div class="person"><div class="who-row">${av(p.name)}<div><b>${esc(p.name || '(sin nombre)')}</b><small>${esc(p.email || '')}</small>${HA ? `<small class="asg${HA.isStale(p.id) ? ' warn' : ''}">${esc(HA.summary(p.id))}</small>` : ''}${WL ? WL.chip(p.id) : ''}</div></div><div class="acts">` +
-      (HA ? `<button class="btn sm" data-act="as-open" data-uid="${esc(p.id)}">Semana</button>` : '') + cf('eq-remove', p.id, 'Quitar acceso') + '</div></div>').join('') : window.HalterApp.empty('team', 'Aún no has aprobado atletas', 'Cuando alguien solicite acceso, aprueba su solicitud aquí arriba.');
-    h += '</div>';
-    if (rej.length) h += `<div class="card sec"><span class="eyebrow">Rechazadas (${rej.length})</span>` + rej.map(p => personRow(p, `<button class="btn sm" data-act="eq-approve" data-uid="${esc(p.id)}">Aprobar</button>` + cf('eq-delreq', p.id, 'Borrar'))).join('') + '</div>';
-    h += '<p class="muted">Quitar el acceso a un atleta no borra sus datos: solo le impide volver a entrar.</p>';
-    if (window.HalterExport && mem.length) h += window.HalterExport.teamCard();
-    if (window.HalterBackup) h += window.HalterBackup.card();
-    return h;
+    const stale = HA ? HA.stale(mem.map(x => x.id)) : [];
+    const staleHTML = stale.length ? window.HalterApp.errorBox((stale.length === 1 ? 'Este atleta tiene' : 'Estos atletas tienen') + ' una semana asignada que ya no existe en el plan activo y no ven su semana: ' + stale.map(id => { const m = mem.find(x => x.id === id); return (m && m.name) || '(sin nombre)'; }).join(', ') + '. Ábrelo y asígnale una semana en «Plan».', { title: 'Semanas que ya no existen' }) : '';
+    /* 4.26.0: las solicitudes pendientes van arriba solo cuando hay; las rechazadas, plegadas */
+    const reqHTML = pend.length ? `<div class="card sec treq" id="eqReq"><span class="eyebrow gd">Solicitudes pendientes (${pend.length})</span>` + pend.map(p => personRow(p, `<button class="btn sm" data-act="eq-approve" data-uid="${esc(p.id)}">Aprobar</button>` + cf('eq-reject', p.id, 'Rechazar'))).join('') + '</div>' : '';
+    const rejHTML = rej.length ? `<details class="card sec tfold"><summary><span class="eyebrow">Rechazadas (${rej.length})</span></summary>` + rej.map(p => personRow(p, `<button class="btn sm" data-act="eq-approve" data-uid="${esc(p.id)}">Aprobar</button>` + cf('eq-delreq', p.id, 'Borrar'))).join('') + '</details>' : '';
+    const tools = (window.HalterExport && mem.length ? window.HalterExport.teamCard() : '') + (window.HalterBackup ? window.HalterBackup.card() : '');
+    const errHTML = C.err ? window.HalterApp.errorBox(C.err, { retry: 'sync-now' }) : '';
+    if (window.HalterTeam) return window.HalterTeam.view({ mem: mem, pend: pend.length, reqHTML: reqHTML, rejHTML: rejHTML, staleHTML: staleHTML, errHTML: errHTML, tools: tools });
+    let h = '<h1>Equipo</h1>' + errHTML + staleHTML + reqHTML;
+    h += `<div class="card sec"><span class="eyebrow">Atletas aprobados (${mem.length})</span>`;
+    h += mem.length ? mem.map(p => personRow(p, HA ? `<button class="btn sm" data-act="as-open" data-uid="${esc(p.id)}">Abrir</button>` : '')).join('') : window.HalterApp.empty('team', 'Aún no has aprobado atletas', 'Cuando alguien solicite acceso, aprueba su solicitud aquí arriba.');
+    return h + '</div>' + rejHTML + tools;
   }
   async function guarded(fn, okMsg) {
     try { await fn(); if (okMsg) toast(okMsg); } catch (e) { C.err = dataErr(e); toast(C.err); window.HalterApp.render(); }
@@ -535,21 +535,22 @@
       case 'cl-logout': doLogout(); break;
       case 'sync-now': if (C.sync) { C.sync.syncNow(); toast('Sincronizando…'); } break;
       case 'pl-publish': case 'pl-cancel': case 'pl-template': case 'pl-activate': case 'pl-delete': if (window.HalterPlan) window.HalterPlan.onAct(act, el); break;
-      case 'as-open': case 'as-back': case 'as-assign': case 'as-start': case 'as-self': case 'as-advance': case 'wk-seen': case 'as-adj-save': case 'as-adj-clear': case 'rt-new': case 'rt-edit': case 'rt-dup': case 'rt-view': case 'rt-view-close': case 'rt-cancel': case 'rt-ses-add': case 'rt-ses-rm': case 'rt-save': case 'rt-del': case 'rt-start': case 'rp-toggle': case 'rp-refresh': case 'rp-mode': case 'rp-copy': case 'rp-share': case 'rp-print': case 'rp-xlsx': if (window.HalterAssign) window.HalterAssign.onAct(act, el); window.HalterApp.render(); break;
+      case 'as-open': case 'as-back': case 'as-assign': case 'as-start': case 'as-self': case 'as-advance': case 'wk-seen': case 'as-adj-save': case 'as-adj-clear': case 'rt-new': case 'rt-edit': case 'rt-dup': case 'rt-view': case 'rt-view-close': case 'rt-cancel': case 'rt-ses-add': case 'rt-ses-rm': case 'rt-save': case 'rt-del': case 'rt-start': case 'rp-toggle': case 'rp-refresh': case 'rp-mode': case 'rp-copy': case 'rp-share': case 'rp-print': case 'rp-xlsx': case 'as-tab': if (window.HalterAssign) window.HalterAssign.onAct(act, el); window.HalterApp.render(); break;
       case 'bk-run': if (window.HalterBackup) window.HalterBackup.onAct(act); break;
+      case 'tm-filter': case 'tm-refresh': case 'tm-req': if (window.HalterTeam && window.HalterTeam.onAct(act, el)) window.HalterApp.render(); break;
       case 'xl-team': case 'xl-range': if (window.HalterExport) window.HalterExport.onAct(act, el); break;
       case 'cp-new': case 'cp-edit': case 'cp-cancel': case 'cp-save': case 'cp-del': if (window.HalterComp) window.HalterComp.onAct(act, el); window.HalterApp.render(); break;
       case 'cmp-sex': case 'cmp-cat': case 'cmp-refresh': case 'cmp-open': if (window.HalterCompare) window.HalterCompare.onAct(act, el); window.HalterApp.render(); break;
       case 'eq-approve': { const p = find(uid); if (p) guarded(() => C.remote.approve(uid, p.name, p.email), 'Aprobado: ' + (p.name || p.email)); break; }
       case 'eq-reject': if (twoStep('eq-reject')) guarded(() => C.remote.rejectRequest(uid), 'Solicitud rechazada'); break;
       case 'eq-delreq': if (twoStep('eq-delreq')) guarded(() => C.remote.deleteRequest(uid), 'Solicitud borrada'); break;
-      case 'eq-remove': if (twoStep('eq-remove')) guarded(() => C.remote.removeMember(uid), 'Acceso retirado'); break;
+      case 'eq-remove': if (twoStep('eq-remove')) guarded(async () => { await C.remote.removeMember(uid); const HA = window.HalterAssign; if (HA && HA.selected() === uid) { HA.onAct('as-back'); window.HalterApp.render(); } }, 'Acceso retirado'); break;
     }
   }
 
   /* ---------- Acciones de las pantallas de ingreso ---------- */
   async function doLogout() {
-    try { stopSync(); if (window.HalterCompare) window.HalterCompare.reset(); if (window.HalterWellness) window.HalterWellness.reset(); if (window.HalterComp) window.HalterComp.reset(); if (window.HalterPlan) window.HalterPlan.reset(); if (C.appRunning) window.HalterApp.stop(); C.appRunning = false; LS.del(K_LAST); unwatch(); resetAccess(); C.mode = 'login'; C.err = ''; C.autoSent = false;
+    try { stopSync(); if (window.HalterTeam) window.HalterTeam.reset(); if (window.HalterCompare) window.HalterCompare.reset(); if (window.HalterWellness) window.HalterWellness.reset(); if (window.HalterComp) window.HalterComp.reset(); if (window.HalterPlan) window.HalterPlan.reset(); if (C.appRunning) window.HalterApp.stop(); C.appRunning = false; LS.del(K_LAST); unwatch(); resetAccess(); C.mode = 'login'; C.err = ''; C.autoSent = false;
       if (C.remote) await C.remote.signOut(); } catch (e) { /* sin conexión: igual se cierra la sesión local */ }
     C.user = null; C.phase = 'signedout'; showGate(true);
   }

@@ -64,6 +64,7 @@ const WEEKS = {
   await hoy();
   ok(await note().count() === 0, 'sin semana asignada no hay aviso en «Hoy»');
 
+  const ftab = async t => { const b = page.locator('[data-act="as-tab"][data-t="' + t + '"]'); await b.first().waitFor({ timeout: 8000 }); await b.first().click(); await page.waitForTimeout(300); };   // 4.26.0: ficha en pestañas
   console.log('1. El entrenador asigna la semana 1: la atleta lo ve al entrar a «Hoy»');
   const future = await page.evaluate(() => HalterAssign.pure.cutoffFor(Date.now()));
   await setAsg(auid, { planId: 'p1', weekId: 'e1_1', week: 1, stageId: 'e1', weekEndsAt: future, setBy: cuid });
@@ -111,7 +112,7 @@ const WEEKS = {
   await page.evaluate(({ u, c }) => __fake.admin('routines/r1', { uid: u, name: 'Hombro', note: 'Sin dolor', mode: 'extra', setBy: c, at: Date.now(),
     sessions: [{ name: 'Sesión 1', day: 2, days: [2, 4], items: [{ exId: 'snatch', name: 'Snatch', cat: 'oly', sets: 3, reps: '3', pct: 70, kg: 0, rest: 120, pause: 2 }] }] }), { u: auid, c: cuid });
   await login('cristian@correo.cl'); await tab('equipo');
-  await page.locator('.person', { hasText: 'Ana Rojas' }).locator('[data-act="as-open"]').click(); await page.waitForTimeout(400);
+  await page.locator('.person', { hasText: 'Ana Rojas' }).locator('[data-act="as-open"]').click(); await ftab('plan');
   ok(await page.locator('[data-act="rt-dup"]').count() === 1, 'cada rutina tiene «Duplicar»');
   await page.click('[data-act="rt-dup"]'); await page.waitForSelector('#rtUid');
   ok(/Duplicar rutina/.test(await txt('#view h1')) && (await page.inputValue('#rtName')) === 'Hombro (copia)', 'abre el editor como copia, con «(copia)» en el nombre');

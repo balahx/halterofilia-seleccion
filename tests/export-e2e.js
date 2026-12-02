@@ -106,9 +106,9 @@ const WEEKS = {
   ok(/2 atletas · 2 sesiones/.test(v), 'la tarjeta resume lo descargado: ' + (v.match(/Esta descarga[^\n]*/) || [''])[0]);
   await page.locator('#xlCard').screenshot({ path: path.join(SHOTS, 'excel-01-equipo.png') });
 
+  const ftab = async t => { const b = page.locator('[data-act="as-tab"][data-t="' + t + '"]'); await b.first().waitFor({ timeout: 8000 }); await b.first().click(); await page.waitForTimeout(300); };   // 4.26.0: ficha en pestañas
   console.log('3. Excel del informe de un atleta');
-  await page.locator('[data-act="as-open"]').first().click(); await page.waitForSelector('[data-act="rp-toggle"]');
-  await page.click('[data-act="rp-toggle"]'); await page.waitForSelector('.rp-body', { timeout: 8000 }); await page.waitForTimeout(400);
+  await page.locator('[data-act="as-open"]').first().click(); await ftab('inf'); await page.waitForSelector('.rp-body', { timeout: 8000 }); await page.waitForTimeout(400);
   ok(await page.locator('#rpCard .rp-actions [data-act="rp-xlsx"]').count() === 1, 'el informe tiene «Descargar Excel» junto a copiar, compartir e imprimir');
   const one = await download('rp-xlsx');
   ok(one.name === 'informe-ana-rojas-semana-1.xlsx', 'se descarga ' + one.name);

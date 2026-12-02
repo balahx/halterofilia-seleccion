@@ -37,7 +37,7 @@ const WEEKS = {
   const remoteTry = (fn) => page.evaluate(async src => { try { await (new Function('r', 'return (async()=>{' + src + '})()'))(window.HALTER_REMOTE_FACTORY()); return 'ok'; } catch (e) { return e.code || String(e.message); } }, fn);
 
   const asgOf = u => page.evaluate(u => __fake.srv().docs['assignments/' + u] || null, u);
-  const openAth = async name => { await tab('equipo'); await page.locator('.person', { hasText: name }).locator('[data-act="as-open"]').click(); await page.waitForTimeout(500); };
+  const openAth = async name => { await tab('equipo'); await page.locator('.person', { hasText: name }).locator('[data-act="as-open"]').click(); await page.waitForTimeout(500); const pl = page.locator('[data-act="as-tab"][data-t="plan"]'); if (await pl.count()) { await pl.click(); await page.waitForTimeout(300); } };
 
   console.log('0. Preparación: entrenador, 3 atletas y 3 planes (niveles)');
   await page.goto(URL); await page.waitForSelector('#gForm');
@@ -99,6 +99,7 @@ const WEEKS = {
   await page.click('[data-act="as-back"]'); await openAth('Cami Paz');
   v = await txt('#view');
   ok(/Sesión Nivel 3/.test(v) && !/Sesión Nivel 1/.test(v), 'Cami ve las sesiones de «Nivel 3»');
+  await page.click('[data-act="as-tab"][data-t="inf"]'); await page.waitForTimeout(500);
   ok(await page.locator('#view .report, #view [data-act^="rp-"]').count() > 0, 'su informe se muestra');
 
   console.log('5. «Mi semana» del entrenador: también elige el plan');

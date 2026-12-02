@@ -54,12 +54,13 @@ const WEEKS = {
   ok(/aún no te asigna una semana/.test(await txt('#view')), 'sin semana ni rutina, el atleta ve el aviso de siempre');
   await logout();
 
+  const ftab = async t => { const b = page.locator('[data-act="as-tab"][data-t="' + t + '"]'); await b.first().waitFor({ timeout: 8000 }); await b.first().click(); await page.waitForTimeout(300); };   // 4.26.0: ficha en pestañas
   console.log('1. El entrenador crea una rutina especial para Ana');
   await login('cristian@correo.cl'); await tab('equipo');
   await page.evaluate(() => HalterApp.commit(S => { Object.assign(S.exercises.find(e => e.id === 'snpull'), { meas: 'time', desc: 'Sostén 3 s arriba' }); }));   // 4.11.0: el entrenador define cómo se mide y la describe
   await page.click('[data-act="as-open"]:near(:text("Ana Rojas"))').catch(() => {});
   if (!/Ana Rojas/.test(await txt('#view h1').catch(() => ''))) { await page.locator('.person', { hasText: 'Ana Rojas' }).locator('[data-act="as-open"]').click(); }
-  await page.waitForSelector('[data-act="rt-new"]');
+  await ftab('plan'); await page.waitForSelector('[data-act="rt-new"]');
   ok(/Rutinas especiales/i.test(await txt('#view')) && /Sin rutinas especiales/.test(await txt('#view')), 'el detalle del atleta tiene «Rutinas especiales»');
   await page.click('[data-act="rt-new"]'); await page.waitForSelector('#rtName');
   ok(/Nueva rutina/.test(await txt('#view h1')) && /Ana Rojas/.test(await txt('#view')), 'se abre el editor de rutina para Ana');
@@ -145,7 +146,7 @@ const WEEKS = {
   let v3 = await txt('#view');
   ok(/Rutina complementaria/i.test(v3) && /Rehabilitación de hombro/.test(v3) && /Semana 1/i.test(v3) && (await page.locator('[data-act="as-start"]').count()) === 2 && /Cambiar de semana/i.test(v3), 'complementaria: Ana ve la rutina y también las sesiones de su semana del plan');
   await logout(); await login('cristian@correo.cl'); await tab('equipo');
-  await page.locator('.person', { hasText: 'Ana Rojas' }).locator('[data-act="as-open"]').click(); await page.waitForSelector('[data-act="rt-edit"]');
+  await page.locator('.person', { hasText: 'Ana Rojas' }).locator('[data-act="as-open"]').click(); await ftab('plan'); await page.waitForSelector('[data-act="rt-edit"]');
   ok(/complementa el plan semanal/.test(await txt('#view')) && /Mié · Vie/.test(await txt('#view')), 'el entrenador ve en la lista si complementa o reemplaza, y los días (Mié · Vie)');
   await page.click('[data-act="rt-edit"]'); await page.waitForSelector('#rtName');
   ok((await page.locator('input[name="rtmode"]:checked').getAttribute('value')) === 'extra' && (await page.isChecked('#dd-0-3')) && (await page.isChecked('#dd-0-5')) && !(await page.isChecked('#dd-0-1')) && (await page.inputValue('#pk-0-1')) === '80', 'al editar vuelven el modo, el día y los kilos');
@@ -216,7 +217,7 @@ const WEEKS = {
   ok(res === 'permission-denied', 'no se puede asignar una rutina a quien no es atleta inscrito (' + res + ')');
 
   console.log('5. Quitar la rutina');
-  await tab('equipo'); await page.locator('.person', { hasText: 'Ana Rojas' }).locator('[data-act="as-open"]').click(); await page.waitForSelector('[data-act="rt-del"]');
+  await tab('equipo'); await page.locator('.person', { hasText: 'Ana Rojas' }).locator('[data-act="as-open"]').click(); await ftab('plan'); await page.waitForSelector('[data-act="rt-del"]');
   await page.click('[data-act="rt-del"]'); ok(/¿Quitar la rutina/.test(await txt('#cfm')), 'pide confirmar antes de quitar');
   await page.click('#cfmOk'); await page.waitForTimeout(400);
   d = await docs(); ok(!Object.keys(d).some(k => k.startsWith('routines/')), 'la rutina se quitó');
