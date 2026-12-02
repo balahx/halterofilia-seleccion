@@ -396,7 +396,7 @@
     if (!offline) LS.set(K_LAST, JSON.stringify({ uid: C.user.uid, email: C.user.email, role: role, name: C.name }));
     if (!changed) { if (!offline) startLive(); window.HalterApp.render(); return; }
     noticePrivacy();
-    C.appRunning = true; LS.del(K_NAME); initPlanUI(); initAssignUI(); initBackupUI(); initCompareUI(); initCompUI();
+    C.appRunning = true; LS.del(K_NAME); initPlanUI(); initAssignUI(); initBackupUI(); initExportUI(); initCompareUI(); initCompUI();
     hideGate();
     const fresh = window.HalterApp.start({
       cloud: true, requireSex: role !== 'coach', sex: role !== 'coach' ? pendingSex() : null, storageKey: 'halterofilia.v1.' + C.user.uid, name: C.name,
@@ -451,8 +451,13 @@
     if (backupInit || !window.HalterBackup) return; backupInit = true;
     window.HalterBackup.init({ remote: () => C.remote, toast: toast, render: () => window.HalterApp.render(), err: dataErr, who: () => (C.user && C.user.email) || '' });
   }
+  let exportInit = false;
+  function initExportUI() {   // 4.25.0: informes en Excel (por atleta en el informe; del equipo en «Equipo»)
+    if (exportInit || !window.HalterExport) return; exportInit = true;
+    window.HalterExport.init({ remote: () => C.remote, toast: toast, render: () => window.HalterApp.render(), err: dataErr, members: () => C.members, who: () => (C.user && C.user.email) || '' });
+  }
   function deactivate() {
-    stopSync(); if (window.HalterAssign) window.HalterAssign.reset(); if (window.HalterBackup) window.HalterBackup.reset(); if (window.HalterCompare) window.HalterCompare.reset(); if (window.HalterWellness) window.HalterWellness.reset(); if (window.HalterComp) window.HalterComp.reset(); window.HalterApp.stop(); C.appRunning = false; C.role = null; LS.del(K_LAST);
+    stopSync(); if (window.HalterAssign) window.HalterAssign.reset(); if (window.HalterBackup) window.HalterBackup.reset(); if (window.HalterExport) window.HalterExport.reset(); if (window.HalterCompare) window.HalterCompare.reset(); if (window.HalterWellness) window.HalterWellness.reset(); if (window.HalterComp) window.HalterComp.reset(); window.HalterApp.stop(); C.appRunning = false; C.role = null; LS.del(K_LAST);
   }
 
   /* Datos de la pantalla «Más» (el resto lo arma app.js) */
@@ -467,6 +472,7 @@
       o.sub = 'Entrenador · ' + C.members.length + (C.members.length === 1 ? ' atleta aprobado' : ' atletas aprobados');
       o.chip = 'Entrenador';
       o.team = [{ ico: 'cloud', t: 'Descargar respaldo del equipo', s: 'Archivo con todos los datos · guárdalo en un lugar privado', act: 'bk-run' },
+        { ico: 'file', t: 'Informe del equipo en Excel', s: 'Sesiones, series y bienestar de todos, entre dos fechas', tab: 'equipo' },
         { ico: 'prog', t: 'Marcas del equipo', s: 'Comparar atletas por categoría de peso', tab: 'marcas' }].concat(cp ? [cp] : []).concat([
         { ico: 'team', t: 'Solicitudes de acceso', s: pend ? pend + (pend === 1 ? ' nueva' : ' nuevas') : 'Sin solicitudes nuevas', tab: 'equipo', chip: pend ? String(pend) : '' }]);
     }
@@ -507,6 +513,7 @@
     h += '</div>';
     if (rej.length) h += `<div class="card sec"><span class="eyebrow">Rechazadas (${rej.length})</span>` + rej.map(p => personRow(p, `<button class="btn sm" data-act="eq-approve" data-uid="${esc(p.id)}">Aprobar</button>` + cf('eq-delreq', p.id, 'Borrar'))).join('') + '</div>';
     h += '<p class="muted">Quitar el acceso a un atleta no borra sus datos: solo le impide volver a entrar.</p>';
+    if (window.HalterExport && mem.length) h += window.HalterExport.teamCard();
     if (window.HalterBackup) h += window.HalterBackup.card();
     return h;
   }
@@ -528,8 +535,9 @@
       case 'cl-logout': doLogout(); break;
       case 'sync-now': if (C.sync) { C.sync.syncNow(); toast('Sincronizando…'); } break;
       case 'pl-publish': case 'pl-cancel': case 'pl-template': case 'pl-activate': case 'pl-delete': if (window.HalterPlan) window.HalterPlan.onAct(act, el); break;
-      case 'as-open': case 'as-back': case 'as-assign': case 'as-start': case 'as-self': case 'as-advance': case 'wk-seen': case 'as-adj-save': case 'as-adj-clear': case 'rt-new': case 'rt-edit': case 'rt-dup': case 'rt-view': case 'rt-view-close': case 'rt-cancel': case 'rt-ses-add': case 'rt-ses-rm': case 'rt-save': case 'rt-del': case 'rt-start': case 'rp-toggle': case 'rp-refresh': case 'rp-mode': case 'rp-copy': case 'rp-share': case 'rp-print': if (window.HalterAssign) window.HalterAssign.onAct(act, el); window.HalterApp.render(); break;
+      case 'as-open': case 'as-back': case 'as-assign': case 'as-start': case 'as-self': case 'as-advance': case 'wk-seen': case 'as-adj-save': case 'as-adj-clear': case 'rt-new': case 'rt-edit': case 'rt-dup': case 'rt-view': case 'rt-view-close': case 'rt-cancel': case 'rt-ses-add': case 'rt-ses-rm': case 'rt-save': case 'rt-del': case 'rt-start': case 'rp-toggle': case 'rp-refresh': case 'rp-mode': case 'rp-copy': case 'rp-share': case 'rp-print': case 'rp-xlsx': if (window.HalterAssign) window.HalterAssign.onAct(act, el); window.HalterApp.render(); break;
       case 'bk-run': if (window.HalterBackup) window.HalterBackup.onAct(act); break;
+      case 'xl-team': case 'xl-range': if (window.HalterExport) window.HalterExport.onAct(act, el); break;
       case 'cp-new': case 'cp-edit': case 'cp-cancel': case 'cp-save': case 'cp-del': if (window.HalterComp) window.HalterComp.onAct(act, el); window.HalterApp.render(); break;
       case 'cmp-sex': case 'cmp-cat': case 'cmp-refresh': case 'cmp-open': if (window.HalterCompare) window.HalterCompare.onAct(act, el); window.HalterApp.render(); break;
       case 'eq-approve': { const p = find(uid); if (p) guarded(() => C.remote.approve(uid, p.name, p.email), 'Aprobado: ' + (p.name || p.email)); break; }

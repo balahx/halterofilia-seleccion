@@ -102,7 +102,7 @@
       t.doneSets += it.done.n; t.reps += it.done.reps; t.ton += it.done.ton;
       if (it.done.rpe != null) { t.rpeSum += it.done.rpe; t.rpeN++; }
     });
-    return { kind: sessionKind(rec), registered: !!rec, date: rec ? rec.date : '', name: rec ? rec.name : '', durationMin: rec && rec.endedAt && rec.startedAt ? Math.round((rec.endedAt - rec.startedAt) / 60000) : 0,
+    return { kind: sessionKind(rec), registered: !!rec, id: rec ? rec.id || '' : '', date: rec ? rec.date : '', name: rec ? rec.name : '', durationMin: rec && rec.endedAt && rec.startedAt ? Math.round((rec.endedAt - rec.startedAt) / 60000) : 0,
       bw: rec && rec.bw ? rec.bw : null, notes: rec && rec.notes ? String(rec.notes).trim() : '', items: items,
       totals: { plannedSets: t.plannedSets, doneSets: t.doneSets, reps: t.reps, ton: Math.round(t.ton), rpe: t.rpeN ? r1(t.rpeSum / t.rpeN) : null } };
   }
@@ -278,28 +278,7 @@
     return L.join('\n');
   }
 
-  const pure = { wbBySid, wbOrphans, wbTrend, wbWeek, weekSpan, selfPlanned, parseReps, plannedByEx, doneSummary, plannedSummary, sessionReport, findRecord, weekReport, dayReport, toText, dateEs };
-  if (typeof module !== 'undefined' && module.exports) module.exports = pure;
-  if (!root.document) { root.HalterReportPure = pure; return; }
-
-  /* ================== Interfaz (solo en el navegador) ================== */
-  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-  const ymdChile = ms => { const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); return p; };
-  let H = null, unsub = null;
-  const R = { uid: null, open: false, mode: 'week', weekId: '', date: '', recs: null, err: '', at: 0, busy: false, adj: {}, adjAsked: {}, doneMap: {}, doneAsked: {}, copied: '' };
-
-  let tick = null;
-  const AUTO_MS = 5 * 60000, FOCUS_MS = 60000;   // renovación automática con el informe abierto: cada 5 min, y al volver a la pestaña si pasó más de 1 min
-  function reset() { if (unsub) { try { unsub(); } catch (e) { /* ya cerrado */ } } unsub = null; if (tick) { clearInterval(tick); tick = null; } R.uid = null; R.open = false; R.recs = null; R.err = ''; R.at = 0; R.busy = false; R.adj = {}; R.adjAsked = {}; R.doneMap = {}; R.doneAsked = {}; R.weekId = ''; R.copied = ''; }
-  function init(helpers) {
-    H = helpers;
-    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && R.open && root.HalterReads && !R.busy && Date.now() - R.at > FOCUS_MS) load(R.uid, false); });
-    document.addEventListener('change', e => {
-      const t = e.target; if (!t || !t.dataset) return;
-      if (t.dataset.as === 'rpweek') { R.weekId = t.value; H.render(); }
-      else if (t.dataset.as === 'rpdate') { R.date = t.value; H.render(); }
-    });
-  }
+  /* Registros del atleta (users/{uid}/records) → sesiones, ejercicios propios y encuestas de bienestar. 4.25.0: en la parte pura (lo usa también export.js) */
   function parseRecords(list) {
     const sessions = [], exercises = {}, wellness = [], W = WP();
     list.forEach(x => {
@@ -310,6 +289,28 @@
       else if (x.t === 'exercise' && o && o.id) exercises[o.id] = { en: o.en || o.name, es: o.es || o.name, name: o.name };
     });
     return { sessions: sessions, exercises: exercises, wellness: wellness };
+  }
+  const pure = { parseRecords, wbBySid, wbOrphans, wbTrend, wbWeek, weekSpan, selfPlanned, parseReps, plannedByEx, doneSummary, plannedSummary, sessionReport, findRecord, weekReport, dayReport, toText, dateEs };
+  if (typeof module !== 'undefined' && module.exports) module.exports = pure;
+  if (!root.document) { root.HalterReportPure = pure; return; }
+
+  /* ================== Interfaz (solo en el navegador) ================== */
+  const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+  const ymdChile = ms => { const p = new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Santiago', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date(ms)); return p; };
+  let H = null, unsub = null, lastRep = null;
+  const R = { uid: null, open: false, mode: 'week', weekId: '', date: '', recs: null, err: '', at: 0, busy: false, adj: {}, adjAsked: {}, doneMap: {}, doneAsked: {}, copied: '' };
+
+  let tick = null;
+  const AUTO_MS = 5 * 60000, FOCUS_MS = 60000;   // renovación automática con el informe abierto: cada 5 min, y al volver a la pestaña si pasó más de 1 min
+  function reset() { lastRep = null; if (unsub) { try { unsub(); } catch (e) { /* ya cerrado */ } } unsub = null; if (tick) { clearInterval(tick); tick = null; } R.uid = null; R.open = false; R.recs = null; R.err = ''; R.at = 0; R.busy = false; R.adj = {}; R.adjAsked = {}; R.doneMap = {}; R.doneAsked = {}; R.weekId = ''; R.copied = ''; }
+  function init(helpers) {
+    H = helpers;
+    document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible' && R.open && root.HalterReads && !R.busy && Date.now() - R.at > FOCUS_MS) load(R.uid, false); });
+    document.addEventListener('change', e => {
+      const t = e.target; if (!t || !t.dataset) return;
+      if (t.dataset.as === 'rpweek') { R.weekId = t.value; H.render(); }
+      else if (t.dataset.as === 'rpdate') { R.date = t.value; H.render(); }
+    });
   }
   function start(uid) {
     if (R.uid === uid && unsub) return;
@@ -436,9 +437,9 @@
       const rep = build(ctx);
       if (!rep) h += '<p class="muted">Elige una semana del plan.</p>';
       else {
-        lastText = toText(rep);
+        lastText = toText(rep); lastRep = rep;
         h += `<div class="rp-body"><h2>${esc(rep.title)}</h2>${reportHTML(rep)}</div>` +
-          `<div class="stack rp-actions"><button class="btn" data-act="rp-copy">${R.copied ? 'Copiado ✓' : 'Copiar texto'}</button>${navigator.share ? '<button class="btn ghost" data-act="rp-share">Compartir</button>' : ''}<button class="btn ghost" data-act="rp-print">Imprimir o guardar PDF</button></div>`;
+          `<div class="stack rp-actions"><button class="btn" data-act="rp-copy">${R.copied ? 'Copiado ✓' : 'Copiar texto'}</button>${navigator.share ? '<button class="btn ghost" data-act="rp-share">Compartir</button>' : ''}<button class="btn ghost" data-act="rp-print">Imprimir o guardar PDF</button>${root.HalterExport ? '<button class="btn ghost" data-act="rp-xlsx">Descargar Excel</button>' : ''}</div>`;
       }
     }
     return h + '<div class="stack"><button class="btn ghost" data-act="rp-toggle">Cerrar informe</button></div></div>';
@@ -455,6 +456,7 @@
         return true;
       }
       case 'rp-share': try { navigator.share({ title: 'Informe de entrenamiento', text: lastText }).catch(() => { /* cancelado */ }); } catch (e) { /* sin compartir */ } return true;
+      case 'rp-xlsx': if (root.HalterExport && lastRep && R.recs) root.HalterExport.athlete(lastRep, R.recs, { lang: ctx.lang, date: R.date }); return true;
       case 'rp-print': {
         document.body.classList.add('rp-print');
         const off = () => { document.body.classList.remove('rp-print'); window.removeEventListener('afterprint', off); };
