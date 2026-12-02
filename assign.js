@@ -193,6 +193,7 @@
       if (!e) { e = Object.assign({ id: p.exId, name: p.name || 'Ejercicio', cat: p.cat || 'acc', rest: S.profile.rest || 120, max: 0, maxDate: null, builtin: false }, p.meas ? { meas: p.meas } : {}); S.exercises.push(e); }
       else if (p.meas && !e.meas) e.meas = p.meas;      // el entrenador definió cómo se mide (tiempo, repeticiones)
       if (p.desc && !e.desc) e.desc = String(p.desc).slice(0, 140);   // y la descripción del ejercicio
+      if (typeof p.video === 'string' && typeof e.video !== 'string') e.video = p.video ? window.HalterApp.cleanVideo(p.video) : '';   // y el video (4.24.0)
       const fixed = p.kg > 0 ? +p.kg : 0, kg = fixed || (e.max > 0 && p.pct > 0 ? roundTo(e.max * p.pct / 100, rounding) : 0), pct = p.pct > 0 ? p.pct : (fixed && e.max > 0 ? Math.round(fixed / e.max * 1000) / 10 : 0), pr = String(p.reps || '');
       const sets = [];
       for (let k = 0; k < (p.sets > 0 ? p.sets : 1); k++) sets.push(Object.assign({ kg: kg, reps: '', pct: pct, rpe: null, done: false, doneAt: null }, pr ? { pr: pr } : {}));
@@ -532,8 +533,9 @@
       const alt = (it.alts || []).slice(1).map(a => (a.p || []).map(p => both(p, A.names, lang).p).join(' + ')).join(' o ');
       const cxName = id => id === 'cj' ? 'Clean & Jerk' : id === 'snatch' ? 'Snatch' : both({ ex: id, src: id }, A.names, lang).p;
       const cxHow = ref.how === 'complex' ? ' · complejo: % de tu ' + cxName(ref.via) : (ps.length > 1 && ref.via ? ' · % de tu ' + cxName(ref.via) : '');
+      const vids = ps.map((p, k) => { const id = partId(p), own = (S.exercises || []).find(x => x.id === id); return window.HalterApp.video(own && typeof own.video === 'string' ? own : { id: id }, ps.length > 1 ? 'Video: ' + nb[k].p : ''); }).join('');   // 4.24.0
       const how = cxHow + (ref.how === 'derived' ? ' · calculado desde tu ' + both({ ex: ref.base, src: ref.base }, A.names, lang).p + (ref.f !== 1 ? ' × ' + ref.f + (ref.set ? ' (indicado por tu entrenador)' : '') : (ref.set ? ' (indicado por tu entrenador)' : '')) : '');
-      h += `<li><b>${esc(ps.length ? prim : it.raw)}</b>${ps.length && sec !== prim ? `<small class="exsub">${esc(sec)}</small>` : ''}${alt ? `<small>o ${esc(alt)}</small>` : ''}${optTxt ? `<small>Opcional: ${esc(optTxt)}</small>` : ''}<small>${esc(line || it.presc || '')}${esc(how)}${ref.how === 'none' && sets.some(s => s.pct) ? (ref.need ? ' · complejo sin kilos: anota tu máximo de ' + cxName(ref.need) + ' en «Máximos»' : ps.length > 1 ? ' · sin máximo: anota el de uno de sus movimientos en «Máximos»' : ' · sin tu máximo (anótalo en «Máximos» al iniciar la sesión)') : ''}</small></li>`;
+      h += `<li><b>${esc(ps.length ? prim : it.raw)}</b>${ps.length && sec !== prim ? `<small class="exsub">${esc(sec)}</small>` : ''}${alt ? `<small>o ${esc(alt)}</small>` : ''}${optTxt ? `<small>Opcional: ${esc(optTxt)}</small>` : ''}<small>${esc(line || it.presc || '')}${esc(how)}${ref.how === 'none' && sets.some(s => s.pct) ? (ref.need ? ' · complejo sin kilos: anota tu máximo de ' + cxName(ref.need) + ' en «Máximos»' : ps.length > 1 ? ' · sin máximo: anota el de uno de sus movimientos en «Máximos»' : ' · sin tu máximo (anótalo en «Máximos» al iniciar la sesión)') : ''}</small>${vids}</li>`;
     });
     h += '</ul>';
     if (w.kind !== 'transition') h += `<div class="actions"><button class="btn block${done ? ' ghost' : ''}" data-act="as-start" data-i="${si}">${done ? 'Registrar de nuevo' : '<svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5l11 6.5-11 6.5z" fill="currentColor"/></svg><span>Iniciar esta sesión</span>'}</button></div>`;
@@ -655,8 +657,8 @@
       }
       if (p.pause > 0) parts.push('pausa de ' + p.pause + ' s en el movimiento');
       if (p.rest > 0) parts.push('descanso ' + Math.floor(p.rest / 60) + ':' + String(p.rest % 60).padStart(2, '0'));
-      const desc = (e && e.desc) || p.desc;
-      return `<li><div><b>${esc((e && (e.name || e.en)) || p.name || p.exId)}</b><small>${esc(parts.join(' · '))}</small>${desc ? `<small class="edesc">${esc(desc)}</small>` : ''}</div></li>`;
+      const desc = (e && e.desc) || p.desc, vsrc = e && typeof e.video === 'string' ? e : typeof p.video === 'string' ? { video: p.video } : (e || { id: p.exId });
+      return `<li><div><b>${esc((e && (e.name || e.en)) || p.name || p.exId)}</b><small>${esc(parts.join(' · '))}</small>${desc ? `<small class="edesc">${esc(desc)}</small>` : ''}${window.HalterApp.video(vsrc)}</div></li>`;
     }).join('') + '</ul>';
   }
   /* Rutinas especiales que el entrenador armó para mí (se muestran antes que la semana del plan) */
@@ -838,7 +840,7 @@
         const parts = [(p.sets || 1) + '×' + (p.reps || '?')];
         if (p.pct > 0) parts.push(String(p.pct).replace('.', ',') + ' % del máximo'); if (p.kg > 0) parts.push(String(p.kg).replace('.', ',') + ' kg');
         if (p.pause > 0) parts.push('pausa de ' + p.pause + ' s'); if (p.rest > 0) parts.push('descanso ' + Math.floor(p.rest / 60) + ':' + String(p.rest % 60).padStart(2, '0'));
-        h += `<li><div><b>${esc(p.name || p.exId)}</b><small>${esc(parts.join(' · '))}</small>${p.desc ? `<small class="edesc">${esc(p.desc)}</small>` : ''}</div></li>`;
+        h += `<li><div><b>${esc(p.name || p.exId)}</b><small>${esc(parts.join(' · '))}</small>${p.desc ? `<small class="edesc">${esc(p.desc)}</small>` : ''}${window.HalterApp.video(typeof p.video === 'string' ? { video: p.video } : { id: p.exId })}</div></li>`;
       });
       h += '</ul></div>';
     });
@@ -877,7 +879,7 @@
     for (let i = 0; i < R.sessions.length; i++) {
       const d = R.sessions[i], items = (d.items || []).filter(p => p.exId);
       if (!items.length) { H.toast('La sesión ' + (i + 1) + ' no tiene ejercicios: agrégalos o quítala.'); return; }
-      sessions.push({ name: (d.name || '').trim().slice(0, 40) || ('Sesión ' + (i + 1)), day: daysOf(d)[0] || 0, days: daysOf(d).slice().sort((a, b) => a - b), items: items.map(p => Object.assign({ exId: String(p.exId), name: String(p.name || '').slice(0, 80), cat: String(p.cat || 'acc'), sets: Math.min(Math.max(parseInt(p.sets, 10) || 1, 1), 30), reps: String(p.reps || '').replace(/[^\d+]/g, '').slice(0, 12), pct: Math.min(Math.max(+p.pct || 0, 0), 200), kg: Math.min(Math.max(Math.round((+p.kg || 0) * 10) / 10, 0), 600), rest: Math.min(Math.max(Math.round(+p.rest || 0), 0), 900), pause: Math.min(Math.max(Math.round(+p.pause || 0), 0), 10) }, p.meas === 'reps' || p.meas === 'time' || p.meas === 'kg' ? { meas: p.meas } : {}, String(p.desc || '').trim() ? { desc: String(p.desc).replace(/\s+/g, ' ').trim().slice(0, 140) } : {})) });
+      sessions.push({ name: (d.name || '').trim().slice(0, 40) || ('Sesión ' + (i + 1)), day: daysOf(d)[0] || 0, days: daysOf(d).slice().sort((a, b) => a - b), items: items.map(p => Object.assign({ exId: String(p.exId), name: String(p.name || '').slice(0, 80), cat: String(p.cat || 'acc'), sets: Math.min(Math.max(parseInt(p.sets, 10) || 1, 1), 30), reps: String(p.reps || '').replace(/[^\d+]/g, '').slice(0, 12), pct: Math.min(Math.max(+p.pct || 0, 0), 200), kg: Math.min(Math.max(Math.round((+p.kg || 0) * 10) / 10, 0), 600), rest: Math.min(Math.max(Math.round(+p.rest || 0), 0), 900), pause: Math.min(Math.max(Math.round(+p.pause || 0), 0), 10) }, p.meas === 'reps' || p.meas === 'time' || p.meas === 'kg' ? { meas: p.meas } : {}, String(p.desc || '').trim() ? { desc: String(p.desc).replace(/\s+/g, ' ').trim().slice(0, 140) } : {}, typeof p.video === 'string' ? { video: p.video ? window.HalterApp.cleanVideo(p.video) : '' } : {})) });
     }
     const data = { uid: R.uid, name: name.slice(0, 80), mode: R.mode === 'replace' ? 'replace' : 'extra', sessions: sessions, setBy: A.uid }, note = (R.note || '').trim().slice(0, 400); if (note) data.note = note;
     const id = R.id || (R.uid.slice(0, 12) + '_' + Date.now().toString(36));

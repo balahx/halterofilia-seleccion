@@ -3,6 +3,7 @@ import { DAYS_SHORT, DAYS_LONG, PLATES, PLATE_COLOR, ZONES, esc, parseNum, round
 import { svg, emptyHTML, errorHTML } from './js/icons.js';
 import { drawLine, drawBars } from './js/charts.js';
 import { FORMATS, drawRecord, shareText, toBlob } from './js/share.js';
+import { videoOf, defaultVideo, cleanVideoUrl } from './js/videos.js';
 import { CATS, MEAS, measOf, parseSecs, secsIn, fmtSecs, setReady, REST_OPTS, DEFAULT_PROFILE, EN_NAMES, defaultExercises, freshState, demoState, normalize } from './js/data.js';
 (function () {
 'use strict';
@@ -226,9 +227,16 @@ function setRowHTML(i, j, st, it) {
 /* Complejo: ejercicio de la categoría «Complejos» o con «+» en el nombre (p. ej. «Arranque con pausa + tirón»). No tiene máximo propio. */
 const isComplex = e => !!e && (e.cat === 'cmplx' || /\s\+\s/.test(e.en || e.name || ''));
 const descHTML = e => e && e.desc ? '<span class="edesc">' + esc(e.desc) + '</span>' : '';
+/* Video del ejercicio (4.24.0): el enlace propio o el precargado de Catalyst Athletics. Se abre fuera de la app. «Técnica aproximada» cuando
+   el video precargado no es la variante exacta del entrenamiento. label: texto del enlace (p. ej. el nombre de cada parte de un complejo). */
+function videoHTML(e, label) {
+  const v = videoOf(e); if (!v) return '';
+  return '<span class="evid"><a class="evid-a" href="' + esc(v.url) + '" target="_blank" rel="noopener noreferrer">' + svg('play') + '<span>' + esc(label || 'Ver video') + '</span></a>' +
+    (v.approx ? '<small class="evid-n">Técnica aproximada</small>' : '') + '</span>';
+}
 function exerciseCard(it, i) {
   const e = ex(it.exId), rpe = S.profile.showRpe, m = measOf(e);
-  return '<article class="card exc" data-i="' + i + '"><header class="exc-h"><div><h3>' + esc(nm(e)) + '</h3>' + nmSub(e) + descHTML(e) +
+  return '<article class="card exc" data-i="' + i + '"><header class="exc-h"><div><h3>' + esc(nm(e)) + '</h3>' + nmSub(e) + descHTML(e) + videoHTML(e) +
     (isComplex(e) ? '<span class="chip-note">Complejo: sin máximo propio, los kilos salen del máximo de su primer movimiento</span>'
       : m !== 'kg' ? '<span class="chip-note">' + (m === 'time' ? 'Se mide en tiempo' : m === 'kgt' ? 'Peso (opcional) y tiempo' : 'Solo repeticiones') + '</span>'
       : '<button class="chip" data-act="edit-max" data-ex="' + esc(e.id) + '">' + (e.max > 0 ? '1RM ' + fmtNum(e.max, 1) + ' kg' : 'Definir máximo') + '</button>') +
@@ -1049,6 +1057,13 @@ function maxSheetHTML(exId) {
     '<p id="mxEst" class="muted" aria-live="polite">Escribe peso y repeticiones.</p><button class="btn ghost sm" id="mxUse" data-act="mx-use" disabled>Usar este valor</button></div>' +
     '<div class="actions"><button class="btn" data-act="mx-save" data-ex="' + esc(e.id) + '">Guardar</button><button class="lnk" data-act="ex-edit" data-ex="' + esc(e.id) + '">Editar ejercicio</button></div>';
 }
+/* Campo «Enlace de video» del formulario de ejercicio: muestra el propio o el precargado; vacío = sin video. */
+function videoFieldHTML(e, id) {
+  const own = typeof e.video === 'string', def = id ? defaultVideo(id) : null, val = own ? e.video : (def ? def.url : ''), v = id ? videoOf(e) : null;
+  return '<label class="lab" for="exVideo">Enlace de video (opcional)</label><input class="txt" id="exVideo" type="url" inputmode="url" maxlength="300" value="' + esc(val) + '" placeholder="https://…" autocomplete="off" spellcheck="false">' +
+    '<p class="muted">' + (def && !own ? 'Precargado desde la biblioteca de Catalyst Athletics' + (def.approx ? ' (técnica aproximada: no es la variante exacta del entrenamiento)' : '') + '. ' : '') +
+    'Pega cualquier enlace https (Catalyst, YouTube, un video propio); bórralo para quitar el video. Se abre fuera de la app.</p>' + (v ? '<p>' + videoHTML(e) + '</p>' : '');
+}
 function exSheetHTML(id) {
   const e = id ? ex(id) : { name: '', cat: 'acc', rest: S.profile.rest, builtin: false };
   const used = id && (S.sessions.some(s => s.items.some(i => i.exId === id)) || S.plan.days.some(d => d.items.some(i => i.exId === id)));
@@ -1059,6 +1074,7 @@ function exSheetHTML(id) {
     '<p class="muted">Movilidad y peso corporal no llevan kilos: anotas solo repeticiones o tiempo. Si es de tiempo, el valor planificado se entiende en segundos.</p>' +
     '<label class="lab" for="exDesc">Descripción breve (opcional)</label><input class="txt" id="exDesc" maxlength="140" value="' + esc(e.desc || '') + '" placeholder="Ej. Desde sobre la rodilla, sin rebote" autocomplete="off">' +
     '<p class="muted">Se ve en la sesión y al elegir el ejercicio. Si lo usas en una rutina, tu atleta también la ve.</p>' +
+    videoFieldHTML(e, id) +
     '<div class="actions"><button class="btn" data-act="ex-save" data-ex="' + (id || '') + '">Guardar</button>' + (id && !e.builtin && !used ? '<button class="btn ghost" data-act="ex-del" data-ex="' + id + '">Eliminar</button>' : '') + '</div>' +
     (id && used && !e.builtin ? '<p class="muted">No se puede eliminar porque ya tiene registros o está en tu plan.</p>' : '') + '</div>';
 }
@@ -1327,7 +1343,7 @@ document.addEventListener('click', e => {
     case 'plan-rm': { const rt = !!t.closest('[data-rt]'); (rt ? RT.days : S.plan.days)[+t.dataset.d].items.splice(+t.dataset.k, 1); if (rt) { if (RT.onChange) RT.onChange(true); } else { save(); render(); } break; }
     case 'rt-add': {
       const di = +t.dataset.d;
-      openSheet('pick', { cb: id => { const e = ex(id); RT.days[di].items.push(Object.assign({ exId: id, name: e.name, cat: e.cat, meas: measOf(e), sets: 3, reps: '3', pct: 70, kg: 0, rest: 0, pause: 0 }, e.desc ? { desc: e.desc } : {})); if (RT.onChange) RT.onChange(true); } }); break;
+      openSheet('pick', { cb: id => { const e = ex(id); RT.days[di].items.push(Object.assign({ exId: id, name: e.name, cat: e.cat, meas: measOf(e), sets: 3, reps: '3', pct: 70, kg: 0, rest: 0, pause: 0 }, e.desc ? { desc: e.desc } : {}, typeof e.video === 'string' ? { video: e.video } : {})); if (RT.onChange) RT.onChange(true); } }); break;
     }
     case 'pick': { const cb = ui.sheet && ui.sheet.cb; closeSheet(); if (cb) cb(t.dataset.ex); break; }
     case 'plates-toggle': ui.platesOpen = !ui.platesOpen; render(); break;
@@ -1348,10 +1364,18 @@ document.addEventListener('click', e => {
       if (!name) { toast('Ponle un nombre al ejercicio.'); break; }
       const cat = $('#exCat').value, meas = $('#exMeas').value, rest = parseNum($('#exRest').value) || S.profile.rest, id = t.dataset.ex, cb = ui.sheet.cb;
       const desc = ($('#exDesc') ? $('#exDesc').value : '').replace(/\s+/g, ' ').trim().slice(0, 140);
-      if (id) { const e = ex(id); e.name = name; e.cat = cat; e.meas = meas; e.rest = rest; if (desc) e.desc = desc; else delete e.desc; save(); closeSheet(); render(); }
+      const vRaw = $('#exVideo') ? $('#exVideo').value.trim() : '', video = cleanVideoUrl(vRaw);
+      if (vRaw && !video) { toast('El enlace de video debe empezar con https://'); break; }
+      if (id) {
+        const e = ex(id), def = defaultVideo(id); e.name = name; e.cat = cat; e.meas = meas; e.rest = rest; if (desc) e.desc = desc; else delete e.desc;
+        if (def && video === def.url) delete e.video;          // el precargado: no se guarda (si cambia la tabla, se actualiza solo)
+        else if (video) e.video = video;
+        else if (def) e.video = ''; else delete e.video;       // vacío con precargado = sin video
+        save(); closeSheet(); render();
+      }
       else {
         const nid = 'x' + uid();
-        S.exercises.push(Object.assign({ id: nid, name: name, cat: cat, meas: meas, rest: rest, max: 0, maxDate: null, builtin: false }, desc ? { desc: desc } : {}));
+        S.exercises.push(Object.assign({ id: nid, name: name, cat: cat, meas: meas, rest: rest, max: 0, maxDate: null, builtin: false }, desc ? { desc: desc } : {}, video ? { video: video } : {}));
         save(); closeSheet(); render(); if (cb) cb(nid);
       }
       break;
@@ -1487,7 +1511,7 @@ let refreshLater = false;
 function typing() { const a = document.activeElement; return !!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.dataset && a.dataset.f); }
 function softRefresh() { if (!S) return; if (typing()) refreshLater = true; else { refreshLater = false; refresh(); } }
 document.addEventListener('focusout', () => { setTimeout(() => { if (refreshLater && S && !typing()) { refreshLater = false; refresh(); } }, 0); });
-window.HalterApp = { ask: ask, csvHistory: csvHistory, icon: svg, empty: emptyHTML, rt: { bind: rtBind, card: rtCard, ex: rtEx }, errorBox: errorHTML, start: start, stop: stop, render: () => { softRefresh(); }, toast: toast, esc: esc, state: () => S, fresh: freshState, commit: commit, startPlanned: startPlanned,
+window.HalterApp = { ask: ask, csvHistory: csvHistory, icon: svg, empty: emptyHTML, rt: { bind: rtBind, card: rtCard, ex: rtEx }, errorBox: errorHTML, video: videoHTML, cleanVideo: cleanVideoUrl, start: start, stop: stop, render: () => { softRefresh(); }, toast: toast, esc: esc, state: () => S, fresh: freshState, commit: commit, startPlanned: startPlanned,
   /* cálculos compartidos con la vista del entrenador (compare.js) */
   pure: { categoryOf: categoryOf, catText: catText, catOptions: catOptions, catSortKey: catSortKey, fmtNum: fmtNum, SEX_LABEL: SEX_LABEL, shortDate: shortDate, parseYmd: parseYmd, ymd: ymd } };
 })();

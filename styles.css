@@ -715,6 +715,11 @@ input.file { padding: 10px 0; }
 
 /* Descripción breve del ejercicio (4.11.0) */
 .edesc { display: block; margin-top: 2px; color: var(--muted); font: 500 13.5px/1.3 var(--font-body); font-style: normal; white-space: normal; overflow-wrap: anywhere; }
+/* Video del ejercicio (4.24.0): enlace que se abre fuera de la app; «Técnica aproximada» si no es la variante exacta */
+.evid { display: flex; flex-wrap: wrap; align-items: center; gap: 0 10px; margin: -4px 0; }
+.evid-a { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; font: 600 14px var(--font-body); color: var(--gold-ink); text-decoration: underline; text-underline-offset: 3px; }
+.evid-a .ic { width: 16px; height: 16px; flex: none; }
+.evid-n { color: var(--warn-ink); font: 600 12.5px/1.3 var(--font-body); }
 
 /* 4.23.0 · Encuesta de bienestar antes de entrenar y semáforo del entrenador */
 .wbq { border: 0; margin: 14px 0 0; padding: 0; min-width: 0; }
